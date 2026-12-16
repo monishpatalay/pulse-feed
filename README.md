@@ -114,8 +114,14 @@ Configuration is set through environment variables with the `PULSE_` prefix; see
 
 ## Limitations
 
-- **No video content.** KuaiRand ships IDs, tags and durations, not media, so each card is a
-  poster built from real metadata. Watch time in the demo is how long you stay on a card.
+- **No video content.** KuaiRand ships IDs, tags and durations, not media. Its tags are anonymous
+  ids, so each tag gets an invented topic name ("dog", "coffee") and cards show Creative Commons
+  stand-in photos of that topic from Openverse, credited on the card. The topic names are
+  cosmetic; the tag behaviour underneath is real. Watch time is how long you stay on a card.
+- **Serving λ differs from the offline pick.** The live tag weight is 0.2; training selected 0.1.
+  They are within noise on held-out users. 0.2 lets the feed follow a small tag after one like.
+  Live sessions also count quick skips against a tag, a signal the offline logs don't have.
+  Details and numbers are in DEVLOG ("Small tags and skips").
 - **Online learning rate not tuned.** The online arms use one learning rate (0.01 for sparse
   updates, 0.001 for full-parameter updates), fixed before the test results were seen. Tuning it
   on the held-out selection users is the obvious next experiment and could narrow the gap.
