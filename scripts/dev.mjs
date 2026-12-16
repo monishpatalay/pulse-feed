@@ -1,7 +1,23 @@
 // `npm run dev` from the repo root: API (:8000, online trainer on) + website (:3000), both reachable
 // from a phone on the same Wi-Fi. Ctrl+C stops both.
-import { spawn } from "node:child_process";
+import { execSync, spawn } from "node:child_process";
 import { networkInterfaces } from "node:os";
+
+// Fail early and plainly if an earlier copy still holds a port.
+for (const port of [3000, 8000]) {
+  let pids = "";
+  try {
+    pids = execSync(`lsof -t -iTCP:${port} -sTCP:LISTEN`, { encoding: "utf8" }).trim();
+  } catch {
+    continue; // nothing listening (lsof exits 1)
+  }
+  console.error(
+    `\n  Port ${port} is already in use (process ${pids.split("\n").join(", ")}).` +
+      `\n  Another copy of Pulse Feed is probably running. Stop it with Ctrl+C in its terminal,` +
+      `\n  or run:  kill ${pids.split("\n").join(" ")}\n`,
+  );
+  process.exit(1);
+}
 
 const lan =
   Object.values(networkInterfaces())
