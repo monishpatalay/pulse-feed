@@ -218,9 +218,33 @@ same topic in the next 10 for birds, coffee, rainforest; 9/10 for flowers. Befor
 The rerank rule "≤2 per tag in any 5" only applies inside one fetched list. Because the app shows
 the head of a fresh list after every swipe, it does not cap what you see in a row.
 
-Still open (measured, not fixed):
+Two problems this left open (measured):
 - **Small tags can't be followed.** After a sunset like (41 videos), 1 sunset video is in the
   300-item retrieval pool (bicycle: 11, coffee: 35); the best same-tag cosine (0.336) is below
   the 300th candidate's (0.401). The tag bonus only re-ranks what retrieval returns.
 - **Skips teach nothing.** Only positives move the live tag share, so after liking coffee 3 times
   and then skipping every coffee, 12 of the next 13 cards were still coffee.
+
+### Small tags and skips (fixes for the two above)
+- **Tag candidates.** Besides FAISS top-300, the recommender adds the 30 best unseen videos (same
+  inner product) of each of the session's top 2 tags by net engagement. Test:
+  `test_liked_tag_is_served_even_when_retrieval_misses_it` (pool shrunk to 3).
+- **Skips count against a tag.** Live tag share = (positives − quick skips) / positives, clipped to
+  [−1, 1]: a quick skip (< 1.5 s) cancels a like, and a tag you only skip goes below neutral.
+  Offline logs have no skips, so offline the feature is unchanged. Test:
+  `test_quick_skips_cancel_likes_for_a_tag`.
+- **Serving λ = 0.2, not the trained 0.1.** Measured in-process on the real artifacts (new viewer):
+
+  | λ | small tag (sunset, kitten) in next 10 after 1 like | avg same tag in next 10 after 1 like |
+  |---|---|---|
+  | 0.1 | 1, 1 | 3.6 |
+  | 0.2 | 3, 4 | 4.0 |
+  | 0.4 | 4, 4 | 4.0 |
+
+  Selection-user NDCG@10 (train_meta.json): λ=0.1 0.4362, λ=0.2 0.4346, λ=0.4 0.4334. The gap is
+  smaller than the CI width (about ±0.003), so the offline evidence can't tell them apart. 0.2 is the
+  smallest value that follows a small tag. It is `PULSE_SERVE_AFFINITY_WEIGHT` and `/metrics`
+  reports the λ in use. The results table still shows the offline-selected λ=0.1 model.
+- **Browser check after the fixes:** like a topic 3 times and then skip it every time: birds moves on
+  after 3 skips (before: 6–12). Rainforest takes 5, because it also leads the popularity prior.
+  Watching a topic past the long-view mark still holds it at 9–10 of the next 10.

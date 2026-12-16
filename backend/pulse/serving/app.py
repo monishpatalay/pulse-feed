@@ -69,6 +69,8 @@ def build_ctx(cfg: Settings) -> Ctx:
     tables = ServingTables.load(cfg.artifacts_dir)
     ranker_file = cfg.artifacts_dir / "ranker_click.txt"
     ranker = Ranker.load(cfg.artifacts_dir, cfg.blend_click) if ranker_file.exists() else None
+    if ranker is not None and cfg.serve_affinity_weight is not None:
+        ranker.affinity_weight = cfg.serve_affinity_weight
     return Ctx(
         cfg=cfg,
         tables=tables,
@@ -211,6 +213,9 @@ def metrics_snapshot(ctx: Ctx) -> dict:
         if ctx.cache_lookups
         else None,
         "ranker_mode": ctx.recommender.ranker.mode if ctx.recommender.ranker else "tower",
+        "affinity_weight": ctx.recommender.ranker.affinity_weight
+        if ctx.recommender.ranker
+        else None,
         "trainer": ctx.trainer_status or model.meta,
         "uptime_s": round(time.time() - ctx.started_at, 1),
     }

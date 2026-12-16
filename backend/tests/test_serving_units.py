@@ -80,6 +80,25 @@ def test_state_store_apply_and_persona_seed():
     asyncio.run(run())
 
 
+def test_quick_skips_cancel_likes_for_a_tag():
+    async def run():
+        store = StateStore(FakeAsyncRedis(decode_responses=True), history_len=4)
+        tables = _tables()  # primary tag = item % 4 + 1
+        await store.create_session("d", None)
+        likes = [_event(session_id="d", video_id=v, type="like") for v in (2, 6)]  # tag 3
+        await store.apply(likes, tables)
+        st = await store.get("d")
+        assert st.counters(np.array([3]))[0, 3] == 1.0  # all positives on tag 3
+        skips = [_event(session_id="d", video_id=v, watch_ms=300) for v in (10, 14, 0)]
+        await store.apply(skips, tables)  # two skips on tag 3, one on tag 1
+        st = await store.get("d")
+        assert st.tag_skip == {3: 2, 1: 1}
+        share = st.counters(np.array([3, 1, 2]))[:, 3]
+        assert share.tolist() == [0.0, -0.5, 0.0]  # tag 3 cancelled, tag 1 below neutral
+
+    asyncio.run(run())
+
+
 def test_like_and_full_watch_of_one_video_count_once():
     async def run():
         store = StateStore(FakeAsyncRedis(decode_responses=True), history_len=4)

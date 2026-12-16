@@ -104,3 +104,33 @@ def test_in_process_online_trainer_publishes_versions(artifacts, monkeypatch):
         assert _wait(lambda: c.get("/healthz").json()["model_version"] > start, timeout=10)
         trainer = c.get("/metrics").json()["trainer"]
         assert trainer["n_examples"] >= 1 and trainer["touched_items"] >= 1
+
+
+def test_liked_tag_is_served_even_when_retrieval_misses_it(artifacts, monkeypatch):
+    """Small tags never make the FAISS top-N; the tag the session likes must still be served."""
+    import numpy as np
+
+    monkeypatch.setenv("PULSE_ARTIFACTS_DIR", str(artifacts))
+    monkeypatch.setenv("PULSE_N_CANDIDATES", "3")
+    from pulse.serving.app import app
+
+    with TestClient(app) as c:
+        ctx = app.state.ctx
+        pt = ctx.recommender.tables.items.primary_tag
+        sid = c.post("/session", json={}).json()["session_id"]
+        model = ctx.holder.current
+        pool = model.index.search(model.tower.encode_users(
+            np.array([model.tower.anon]), np.zeros((1, ctx.recommender.tables.user_cats.shape[1]),
+            int), np.full((1, 50), -1), np.zeros((1, 50), np.float32)), 20)[1][0]  # fmt: skip
+        tags, counts = np.unique(pt, return_counts=True)
+        far = [t for t, n in zip(tags, counts, strict=True) if n >= 3 and t not in set(pt[pool])]
+        assert far, "fixture needs a tag outside the top-20 pool"
+        vid = int(np.flatnonzero(pt == far[0])[0])
+        like = [
+            {"session_id": sid, "video_id": vid, "type": "like", "ts": 1},
+            {"session_id": sid, "video_id": vid, "type": "view", "watch_ms": 30_000, "ts": 1},
+        ]
+        assert c.post("/events", json={"events": like}).status_code == 202
+        assert _wait(lambda: c.get("/metrics").json()["events_total"] >= 2)
+        nxt = c.get("/recommend", params={"session_id": sid, "k": 3}).json()
+        assert far[0] in {r["card"]["primary_tag"] for r in nxt}

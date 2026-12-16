@@ -4,7 +4,8 @@ Keys (all expire after `ttl_s` of inactivity):
   s:{sid}:meta  hash  user_id (-1 = anonymous), created_ms
   s:{sid}:hist  list  "item:weight" of positives, newest first, capped at history_len
   s:{sid}:seen  list  item ids already shown, newest first (dedupe)
-  s:{sid}:cnt   hash  events, clicks, pos, t<tag> (positives per primary tag)
+  s:{sid}:cnt   hash  events, clicks, pos, t<tag> (positives per primary tag),
+                      k<tag> (quick skips per primary tag)
   s:{sid}:v     int   bumps on every applied event (cache key)
   s:{sid}:posv  set   item ids already counted as positive (a like + full watch count once)
 
@@ -44,17 +45,24 @@ class UserState:
     n_clicks: int
     n_pos: int
     tag_pos: dict[int, int]
+    tag_skip: dict[int, int]  # quick skips (< 1.5 s) per primary tag
 
     def counters(self, tags: np.ndarray) -> np.ndarray:
         """Same 4 columns as HistoryIndex.counters, for N candidate items with primary `tags`."""
-        tag_n = np.array([self.tag_pos.get(int(t), 0) for t in tags], dtype=np.float32)
+        # Live tag share: positives minus quick skips, over all positives, in [-1, 1]. A skip
+        # cancels a like, and a tag you only skip goes below neutral. (Offline logs have no
+        # skips, so offline this is the plain positive share the ranker was trained on.)
+        tag_n = np.array(
+            [self.tag_pos.get(int(t), 0) - self.tag_skip.get(int(t), 0) for t in tags],
+            dtype=np.float32,
+        )
         n = len(tags)
         return np.column_stack(
             [
                 np.full(n, self.n_events),
                 np.full(n, self.n_clicks / max(self.n_events, 1)),
                 np.full(n, self.n_pos),
-                tag_n / max(self.n_pos, 1),
+                np.clip(tag_n / max(self.n_pos, 1), -1.0, 1.0),
             ]
         ).astype(np.float32)
 
@@ -127,6 +135,9 @@ class StateStore:
             p.ltrim(self._k(sid, "seen"), 0, SEEN_LEN - 1)
             if s.exposure:
                 p.hincrby(self._k(sid, "cnt"), "events", 1)
+                if not s.click:  # quick skip
+                    tag = int(tables.items.primary_tag[e.video_id])
+                    p.hincrby(self._k(sid, "cnt"), f"k{tag}", 1)
             if s.click and not s.like:
                 p.hincrby(self._k(sid, "cnt"), "clicks", 1)
             if s.positive and first[i]:
@@ -170,4 +181,5 @@ class StateStore:
             n_clicks=int(cnt.get("clicks", 0)),
             n_pos=int(cnt.get("pos", 0)),
             tag_pos={int(k[1:]): int(v) for k, v in cnt.items() if k.startswith("t")},
+            tag_skip={int(k[1:]): int(v) for k, v in cnt.items() if k.startswith("k")},
         )
