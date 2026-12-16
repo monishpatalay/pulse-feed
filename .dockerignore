@@ -1,0 +1,8 @@
+*
+!backend/pyproject.toml
+!backend/uv.lock
+!backend/pulse/
+!data/artifacts/
+data/artifacts/versions/
+data/artifacts/freshness_base.pt
+**/__pycache__

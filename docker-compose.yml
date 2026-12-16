@@ -19,3 +19,49 @@ services:
     healthcheck:
       test: ["CMD-SHELL", "rpk cluster health | grep -q 'Healthy:.*true'"]
       interval: 5s
+
+  # Full local stack (`docker compose --profile app up --build`): API, trainer and replay talk
+  # through Redpanda and share Redis state and the versioned model directory.
+  api:
+    profiles: ["app"]
+    build: .
+    environment: &stack
+      PULSE_BUS_URL: kafka://redpanda:9092
+      PULSE_REDIS_URL: redis://redis:6379/0
+      PULSE_ARTIFACTS_DIR: /models
+      PULSE_RUN_TRAINER: "false"
+      PULSE_REPLAY_SPEED: "0"
+      PORT: "8000"
+    ports: ["8000:8000"]
+    volumes: [models:/models]
+    depends_on: &deps
+      redis: { condition: service_healthy }
+      redpanda: { condition: service_healthy }
+      models-init: { condition: service_completed_successfully }
+
+  trainer:
+    profiles: ["app"]
+    build: .
+    command: ["python", "-m", "pulse.online.trainer"]
+    environment: *stack
+    volumes: [models:/models]
+    depends_on: *deps
+
+  replay:
+    profiles: ["app"]
+    build: .
+    command: ["python", "-m", "pulse.stream.replay", "--speed", "60"]
+    environment: *stack
+    volumes: [models:/models]
+    depends_on: *deps
+
+  # Seeds the shared volume with the trained artifacts baked into the image.
+  models-init:
+    profiles: ["app"]
+    build: .
+    user: root
+    command: ["sh", "-c", "cp -rn /app/data/artifacts/. /models/ && chown -R 1000:1000 /models"]
+    volumes: [models:/models]
+
+volumes:
+  models:
