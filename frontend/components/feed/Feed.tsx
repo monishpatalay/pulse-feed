@@ -167,7 +167,7 @@ export function Feed() {
     .reduce<Record<number, number>>((acc, e) => ({ ...acc, [e.tag]: (acc[e.tag] ?? 0) + 1 }), {});
 
   return (
-    <div className="mx-auto grid w-full max-w-6xl flex-1 gap-8 px-5 py-6 lg:grid-cols-[1fr_420px_1fr]">
+    <div className="mx-auto grid w-full max-w-6xl flex-1 grid-cols-[minmax(0,1fr)] gap-8 px-5 py-6 lg:grid-cols-[1fr_420px_1fr]">
       <aside className="order-2 space-y-5 lg:order-1">
         <div>
           <label

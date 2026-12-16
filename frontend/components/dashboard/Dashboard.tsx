@@ -122,12 +122,14 @@ export function Dashboard() {
             </p>
           ) : (
             <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-2 font-mono text-xs sm:grid-cols-3">
-              {Object.entries(trainer).map(([k, v]) => (
-                <div key={k} className="flex justify-between gap-2 border-b border-ink-3 py-1">
-                  <dt className="text-muted">{k}</dt>
-                  <dd>{typeof v === "number" ? +v.toFixed(4) : String(v)}</dd>
-                </div>
-              ))}
+              {Object.entries(trainer)
+                .filter(([k]) => k !== "at")
+                .map(([k, v]) => (
+                  <div key={k} className="flex justify-between gap-2 border-b border-ink-3 py-1">
+                    <dt className="text-muted">{k}</dt>
+                    <dd>{typeof v === "number" ? +v.toFixed(4) : String(v)}</dd>
+                  </div>
+                ))}
             </dl>
           )}
           <p className="mt-4 font-mono text-xs text-muted">

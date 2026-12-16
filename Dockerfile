@@ -24,7 +24,7 @@ USER app
 # Defaults = the cheap hosted demo: one process, in-memory bus and state, trainer and replay on.
 ENV PULSE_ARTIFACTS_DIR=/app/data/artifacts \
     PULSE_RUN_TRAINER=true \
-    PULSE_REPLAY_SPEED=60 \
+    PULSE_REPLAY_SPEED=120 \
     PORT=7860
 EXPOSE 7860
 CMD ["sh", "-c", "uvicorn pulse.serving.app:app --host 0.0.0.0 --port ${PORT}"]
