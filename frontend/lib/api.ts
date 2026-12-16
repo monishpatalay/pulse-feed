@@ -1,0 +1,64 @@
+export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+
+export type Card = {
+  video_id: number;
+  score: number;
+  p_click: number | null;
+  reason: string;
+  card: { tags: number[]; primary_tag: number; duration_s: number; views: number; ctr: number };
+};
+
+export type Persona = { user_id: number; label: string; top_tags: number[]; n_pos: number };
+
+export type FeedEvent = {
+  session_id: string;
+  video_id: number;
+  type: "impression" | "view" | "skip" | "like";
+  watch_ms?: number;
+  ts: number;
+};
+
+export type Percentiles = { p50: number | null; p95: number | null; p99: number | null };
+
+export type Metrics = {
+  ts: number;
+  events_per_sec: number;
+  events_applied_per_sec: number;
+  events_total: number;
+  events_dropped: number;
+  recommend_latency_ms: Percentiles;
+  recommend_requests: number;
+  model_version: number;
+  model_age_s: number;
+  model_swaps: number;
+  cache_hit_rate: number | null;
+  ranker_mode: string;
+  trainer: Record<string, unknown>;
+  uptime_s: number;
+};
+
+async function call<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${API_URL}${path}`, {
+    ...init,
+    headers: { "Content-Type": "application/json", ...init?.headers },
+  });
+  if (!res.ok) throw new Error(`${init?.method ?? "GET"} ${path} -> ${res.status}`);
+  return res.json() as Promise<T>;
+}
+
+export const api = {
+  personas: () => call<Persona[]>("/personas"),
+  session: (persona_user_id: number | null) =>
+    call<{ session_id: string }>("/session", {
+      method: "POST",
+      body: JSON.stringify({ persona_user_id }),
+    }),
+  recommend: (sid: string, k = 10) =>
+    call<Card[]>(`/recommend?session_id=${encodeURIComponent(sid)}&k=${k}`),
+  events: (events: FeedEvent[]) =>
+    call<{ accepted: number }>("/events", { method: "POST", body: JSON.stringify({ events }) }),
+  metrics: () => call<Metrics>("/metrics"),
+};
+
+/** Stable hue per tag: golden-angle spacing keeps neighbouring tag ids far apart on the wheel. */
+export const tagHue = (tag: number) => Math.round((tag * 137.508) % 360);

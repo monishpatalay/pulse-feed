@@ -4,7 +4,7 @@ DATA_URL := https://zenodo.org/api/records/10439422/files/KuaiRand-Pure.tar.gz/c
 DATA_MD5 := 0820331067a3784d9691136f772b35a7
 TARBALL := data/raw/KuaiRand-Pure.tar.gz
 
-.PHONY: help setup data train eval test lint format fixture up down
+.PHONY: help setup data train eval freshness loadtest test lint format fixture up down web serve e2e
 
 help:
 	@grep -E '^[a-z-]+:.*## ' Makefile | sed 's/:.*## /\t/'
@@ -26,16 +26,33 @@ train: ## Train two-tower + LightGBM ranker -> data/artifacts/
 eval: ## Offline eval on the random-exposure log -> reports/*.json, reports/results.md
 	$(UV) python -m pulse.eval.offline
 
+freshness: ## Static vs daily retrain vs online updates (slow: ~16 retrains) -> reports/freshness.*
+	$(UV) python -m pulse.eval.freshness
+
+loadtest: ## Start the API with the online trainer and measure latency/freshness -> reports/loadtest.json
+	$(UV) python ../scripts/loadtest.py
+
 test: ## Backend tests on the fixture dataset
 	$(UV) pytest -q
 
-lint: ## ruff check + format check
+lint: ## ruff + eslint + format checks
 	$(UV) ruff check .
 	$(UV) ruff format --check .
+	cd frontend && pnpm lint && pnpm format:check
 
-format: ## Apply ruff formatting
+format: ## Apply ruff and prettier formatting
 	$(UV) ruff check --fix .
 	$(UV) ruff format .
+	cd frontend && pnpm format
+
+web: ## Next.js dev server on :3000 (expects the API on :8000)
+	cd frontend && pnpm install && pnpm dev
+
+serve: ## API on :8000 with the in-process online trainer
+	cd backend && PULSE_RUN_TRAINER=true uv run uvicorn pulse.serving.app:app --port 8000
+
+e2e: ## Frontend smoke test (Playwright, API mocked)
+	cd frontend && pnpm test:e2e
 
 fixture: ## Regenerate the synthetic test fixture
 	$(UV) python ../scripts/make_fixture.py
