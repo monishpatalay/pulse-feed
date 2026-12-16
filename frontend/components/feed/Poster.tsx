@@ -9,8 +9,9 @@ const LONG_VIEW_MS = 5000;
 const LONG_VIEW_FRACTION = 0.7;
 
 /**
- * KuaiRand ships no media, so the "video" is a living poster made from the item's real metadata:
- * hue from its tag, the play bar runs for its real duration, the tick marks the long-view line.
+ * KuaiRand ships no media, so each video gets a stand-in photo (Lorem Picsum, seeded by video id so
+ * it is stable) over a gradient hued by its tag. The photo is decoration, not the video's content;
+ * the play bar runs for the real duration and the tick marks the long-view line.
  */
 export function Poster({ item, fresh }: { item: Card; fresh: boolean }) {
   const { card } = item;
@@ -29,16 +30,27 @@ export function Poster({ item, fresh }: { item: Card; fresh: boolean }) {
           filter: "blur(24px)",
         }}
       />
+      {/* ponytail: plain <img>, no next/image; picsum already serves the exact size. */}
+      <motion.img
+        key={item.video_id}
+        src={`https://picsum.photos/seed/pulse-${item.video_id}/720/1280`}
+        alt=""
+        draggable={false}
+        initial={{ opacity: 0, scale: 1.08 }}
+        animate={{ opacity: 1, scale: 1 }}
+        transition={{ duration: 0.9, ease: [0.16, 1, 0.3, 1] }}
+        className="absolute inset-0 h-full w-full object-cover"
+      />
       <div
         aria-hidden
-        className="absolute inset-0 bg-gradient-to-b from-black/30 via-transparent to-black/70"
+        className="absolute inset-0 bg-gradient-to-b from-black/40 via-transparent to-black/80"
       />
 
       <motion.p
         initial={{ opacity: 0, y: 24, filter: "blur(8px)" }}
         animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
         transition={{ delay: 0.15, duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
-        className="serif absolute top-[30%] left-[7%] text-[clamp(5rem,30cqw,9rem)] leading-[0.8] text-white/90 italic"
+        className="serif absolute bottom-[20%] left-[6%] text-[clamp(3rem,18cqw,5.5rem)] leading-[0.85] text-white italic drop-shadow-lg"
       >
         #{card.primary_tag}
       </motion.p>
