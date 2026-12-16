@@ -274,3 +274,31 @@ Both causes mattered:
 
 The boredom check still passes at 0.4: like birds 3 times, then skip every birds card, and the feed
 moves on after the skips (birds 7 of 16, sports car 7 of 16). The 37 feed checks pass.
+
+## Rate limits
+
+Before the public deploy (`pulse/serving/ratelimit.py`, no new dependency):
+
+| limit | default | env |
+|---|---|---|
+| `/recommend` + `/events`, per client IP | 600 / min | `PULSE_RATE_LIMIT_PER_MIN` |
+| `/session`, per client IP | 20 / min | `PULSE_SESSION_LIMIT_PER_MIN` |
+| `/session`, all clients | 60 / min | `PULSE_SESSION_LIMIT_GLOBAL_PER_MIN` |
+| idle session expiry | 2 h (was 24 h) | `PULSE_SESSION_TTL_S` |
+
+- Over a limit: 429 with `Retry-After`. 0 turns a limit off; `scripts/loadtest.py` does that,
+  since all its simulated users share one IP.
+- The session cap is the global rate × TTL: at most 7,200 live sessions. The per-session ranking
+  cache is now bounded too (10,000 entries, cleared when full); before, it grew forever.
+- The app makes about 5 calls per card (2 events, up to 3 re-ranks), so 600/min allows a swipe every
+  half second. All 37 browser feed checks pass with the limits on.
+- Client IP: `PULSE_PROXY_HOPS` counts X-Forwarded-For entries from the right. The left part is
+  whatever the client sent and is never trusted (uvicorn's `--forwarded-allow-ips=*` would take the
+  leftmost entry, which a client can forge). The Dockerfile sets 1 for HF Spaces. **Not verified
+  yet**: after deploy, check that two different networks get separate budgets. If HF adds a second
+  proxy, everyone would share one budget.
+- Counters are in-process: per API process, reset on restart. Fine for the one-process demo.
+- The app shows "rate-limiting you" instead of "Offline" on a 429 (checked with Playwright by
+  forcing 429s, at load and mid-session).
+- Not limited: `/metrics`, `/metrics/stream` (SSE), `/personas`, `/healthz`. These are read-only
+  and don't create state.

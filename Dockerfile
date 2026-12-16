@@ -22,9 +22,12 @@ COPY --chown=app:app data/artifacts /app/data/artifacts
 USER app
 
 # Defaults = the cheap hosted demo: one process, in-memory bus and state, trainer and replay on.
+# PROXY_HOPS=1 assumes HF Spaces' single proxy appends the client IP to X-Forwarded-For
+# (unverified until deployed; see DEVLOG "Rate limits").
 ENV PULSE_ARTIFACTS_DIR=/app/data/artifacts \
     PULSE_RUN_TRAINER=true \
     PULSE_REPLAY_SPEED=120 \
+    PULSE_PROXY_HOPS=1 \
     PORT=7860
 EXPOSE 7860
 CMD ["sh", "-c", "uvicorn pulse.serving.app:app --host 0.0.0.0 --port ${PORT}"]

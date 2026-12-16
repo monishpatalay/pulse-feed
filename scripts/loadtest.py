@@ -53,6 +53,9 @@ def start_server(artifacts: Path) -> subprocess.Popen:
     env = os.environ | {
         "PULSE_ARTIFACTS_DIR": str(artifacts), "PULSE_RUN_TRAINER": "true",
         "PULSE_BUS_URL": "memory://", "PULSE_REDIS_URL": "memory://",
+        # all simulated users share one IP; abuse limits would measure 429s, not the API
+        "PULSE_RATE_LIMIT_PER_MIN": "0", "PULSE_SESSION_LIMIT_PER_MIN": "0",
+        "PULSE_SESSION_LIMIT_GLOBAL_PER_MIN": "0",
     }  # fmt: skip
     cmd = [sys.executable, "-m", "uvicorn", "pulse.serving.app:app", "--port", str(PORT),
            "--log-level", "warning"]  # fmt: skip

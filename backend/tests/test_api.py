@@ -157,3 +157,22 @@ def test_recommend_without_mark_seen_keeps_unshown_cards(client):
         assert _wait(lambda f=first, s=sid, m=mark: f[0] not in page(s, mark_seen=m))
         nxt = page(sid, mark_seen=mark)
         assert bool(set(first[1:]) & set(nxt)) == expect_overlap
+
+
+def test_rate_limits_answer_429_with_retry_after(artifacts, monkeypatch):
+    monkeypatch.setenv("PULSE_ARTIFACTS_DIR", str(artifacts))
+    monkeypatch.setenv("PULSE_RATE_LIMIT_PER_MIN", "3")
+    monkeypatch.setenv("PULSE_SESSION_LIMIT_PER_MIN", "2")
+    from pulse.serving.app import app
+
+    with TestClient(app) as c:
+        codes = [c.post("/session", json={}).status_code for _ in range(3)]
+        assert codes == [200, 200, 429]
+        r = c.post("/session", json={})
+        assert r.status_code == 429 and 0 < int(r.headers["retry-after"]) <= 60
+        codes = [c.get("/recommend", params={"session_id": "x"}).status_code for _ in range(4)]
+        assert codes[-1] == 429 and 429 not in codes[:3]
+        ev = {"session_id": "x", "video_id": 1, "type": "like", "ts": 1}
+        assert c.post("/events", json={"events": [ev]}).status_code == 429  # shares the budget
+        assert c.get("/healthz").status_code == 200
+        assert c.get("/personas").status_code == 200

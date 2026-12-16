@@ -22,6 +22,7 @@ from pulse.config import Settings, get_settings
 from pulse.metrics.stats import LatencyTracker, RateCounter
 from pulse.models.ranker import Ranker
 from pulse.serving.model import ModelHolder
+from pulse.serving.ratelimit import FixedWindow, client_ip
 from pulse.serving.recommend import Recommender
 from pulse.serving.state import StateStore, connect
 from pulse.serving.tables import ServingTables
@@ -29,6 +30,7 @@ from pulse.stream.bus import EventBus, make_bus
 from pulse.stream.events import Event
 
 log = logging.getLogger("pulse.api")
+CACHE_MAX = 10_000  # sessions with a cached ranking; bounds memory under many sessions
 
 
 @dataclass
@@ -47,6 +49,9 @@ class Ctx:
     cache_lookups: int = 0
     trainer_status: dict = field(default_factory=dict)
     started_at: float = field(default_factory=time.time)
+    calls_limit: FixedWindow = field(default_factory=lambda: FixedWindow(0))
+    session_limit: FixedWindow = field(default_factory=lambda: FixedWindow(0))
+    session_global_limit: FixedWindow = field(default_factory=lambda: FixedWindow(0))
 
 
 async def consume_state(ctx: Ctx) -> None:
@@ -76,8 +81,11 @@ def build_ctx(cfg: Settings) -> Ctx:
         tables=tables,
         holder=ModelHolder(cfg.artifacts_dir),
         recommender=Recommender(tables, ranker, cfg.n_candidates),
-        store=StateStore(connect(cfg.redis_url), cfg.history_len),
+        store=StateStore(connect(cfg.redis_url), cfg.history_len, cfg.session_ttl_s),
         bus=make_bus(cfg.bus_url),
+        calls_limit=FixedWindow(cfg.rate_limit_per_min),
+        session_limit=FixedWindow(cfg.session_limit_per_min),
+        session_global_limit=FixedWindow(cfg.session_limit_global_per_min),
     )
 
 
@@ -119,6 +127,15 @@ def _ctx(request: Request) -> Ctx:
     return request.app.state.ctx
 
 
+def _limit(request: Request, window: FixedWindow, key: str | None = None) -> None:
+    """429 once this client (or `key`, for a global budget) is over the window's limit."""
+    if key is None:
+        peer = request.client.host if request.client else "?"
+        key = client_ip(peer, request.headers.get("x-forwarded-for"), _ctx(request).cfg.proxy_hops)
+    if wait := window.hit(key):
+        raise HTTPException(429, "too many requests; slow down", {"Retry-After": str(wait)})
+
+
 class SessionIn(BaseModel):
     persona_user_id: int | None = None
 
@@ -130,6 +147,8 @@ class EventBatch(BaseModel):
 @app.post("/session")
 async def create_session(body: SessionIn, request: Request) -> dict:
     ctx = _ctx(request)
+    _limit(request, ctx.session_limit)
+    _limit(request, ctx.session_global_limit, key="*")
     persona = None
     if body.persona_user_id is not None:
         persona = ctx.tables.personas.get(body.persona_user_id)
@@ -158,6 +177,7 @@ async def recommend(
     mark_seen: bool = True,
 ) -> list[dict]:
     ctx = _ctx(request)
+    _limit(request, ctx.calls_limit)
     t0 = time.perf_counter()
     state = await ctx.store.get(session_id)
     if state is None:
@@ -171,6 +191,8 @@ async def recommend(
         recs = cached[1][:k]
     else:
         recs = ctx.recommender.recommend(model, state, k, time.localtime().tm_hour)
+        if len(ctx.cache) >= CACHE_MAX:  # ponytail: drop all, not LRU; it refills in one call
+            ctx.cache.clear()
         ctx.cache[session_id] = (key, recs)
     if mark_seen:
         await ctx.store.mark_seen(session_id, [r["video_id"] for r in recs])
@@ -181,6 +203,7 @@ async def recommend(
 @app.post("/events", status_code=202)
 async def post_events(batch: EventBatch, request: Request) -> dict:
     ctx = _ctx(request)
+    _limit(request, ctx.calls_limit)
     if len(batch.events) > ctx.cfg.max_events_per_request:
         raise HTTPException(413, f"at most {ctx.cfg.max_events_per_request} events per request")
     n_items = ctx.tables.n_items

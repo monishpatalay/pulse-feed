@@ -47,6 +47,7 @@ function RailButton({
 
 export function Screen({ feed }: { feed: FeedState }) {
   const { current, personas, persona, setPersona, liked, showWhy, likeBurst, error } = feed;
+  const throttled = error?.endsWith("-> 429");
   const lastWheel = useRef(0);
   const isLiked = current ? liked.has(current.video_id) : false;
   const personaLabel = personas.find((p) => p.user_id === persona)?.label ?? "New viewer";
@@ -87,9 +88,11 @@ export function Screen({ feed }: { feed: FeedState }) {
             key="empty"
             className="absolute inset-0 grid place-items-center bg-[#111] p-10 text-center text-sm text-white/70"
           >
-            {error
-              ? `Can't reach the API (${error}). Is the backend running?`
-              : "Tuning your feed…"}
+            {throttled
+              ? "Too many requests from your network. Try again in a minute."
+              : error
+                ? `Can't reach the API (${error}). Is the backend running?`
+                : "Tuning your feed…"}
           </motion.div>
         )}
       </AnimatePresence>
@@ -122,7 +125,9 @@ export function Screen({ feed }: { feed: FeedState }) {
           role="status"
           className="absolute inset-x-[8%] top-[12.5%] z-20 rounded-full bg-accent px-3 py-1 text-center text-[11px] text-white max-lg:top-14"
         >
-          Offline: your swipes aren&apos;t reaching the server. Retrying on the next one.
+          {throttled
+            ? "Slow down: the demo server is rate-limiting you. Keep watching; it clears within a minute."
+            : "Offline: your swipes aren't reaching the server. Retrying on the next one."}
         </p>
       )}
 
