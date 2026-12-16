@@ -24,7 +24,8 @@ services:
   # through Redpanda and share Redis state and the versioned model directory.
   api:
     profiles: ["app"]
-    build: .
+    image: pulse-api
+    pull_policy: never
     environment: &stack
       PULSE_BUS_URL: kafka://redpanda:9092
       PULSE_REDIS_URL: redis://redis:6379/0
@@ -41,7 +42,8 @@ services:
 
   trainer:
     profiles: ["app"]
-    build: .
+    image: pulse-api
+    pull_policy: never
     command: ["python", "-m", "pulse.online.trainer"]
     environment: *stack
     volumes: [models:/models]
@@ -49,7 +51,8 @@ services:
 
   replay:
     profiles: ["app"]
-    build: .
+    image: pulse-api
+    pull_policy: never
     command: ["python", "-m", "pulse.stream.replay", "--speed", "60"]
     environment: *stack
     volumes: [models:/models]
@@ -58,7 +61,9 @@ services:
   # Seeds the shared volume with the trained artifacts baked into the image.
   models-init:
     profiles: ["app"]
-    build: .
+    build: .  # the one build; every app service runs this image
+    image: pulse-api
+    pull_policy: never
     user: root
     command: ["sh", "-c", "cp -rn /app/data/artifacts/. /models/ && chown -R 1000:1000 /models"]
     volumes: [models:/models]

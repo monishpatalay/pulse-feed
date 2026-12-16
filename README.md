@@ -123,7 +123,5 @@ Configuration is set through environment variables with the `PULSE_` prefix; see
   are in `reports/freshness.json`).
 - **Single process in the hosted demo.** The in-memory bus drops events under overload (the
   dashboard counts them). Redpanda gives durability locally.
-- **The Kafka path is verified only by code and unit tests** until Docker is installed on the dev
-  machine. The tests, the load test and the hosted demo all use the in-memory path.
 - **Popularity features are recomputed from the training window.** KuaiRand's own statistics file
   spans the test window and would leak future data, so it is not used.

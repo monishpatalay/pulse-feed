@@ -162,3 +162,13 @@ above quote the previous run).
   replay as separate services over Redpanda + Redis with a shared model volume.
 - Not verified yet: `docker build` and the Kafka path. Docker/OrbStack is still not installed on
   the dev machine.
+
+### Docker + Redpanda verified (2026-12-16)
+- `docker build` works (OrbStack 2.2.5, Docker 29.8.2). The hosted-mode container serves
+  recommendations, replays traffic and hot-swaps online models with no errors.
+- `docker compose --profile app up --build`: an event POSTed to the API goes through Redpanda to
+  the consumer and into Redis, and the next feed cites it; the separate trainer container
+  consumes the same topic and publishes versions to the shared volume, which the API hot-swaps.
+- Fix found on the way: compose built a separate copy of the image for each of the 4 services,
+  which filled the disk and crashed the Docker daemon. All app services now share one
+  `pulse-api` image built once.
