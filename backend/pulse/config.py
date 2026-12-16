@@ -38,6 +38,7 @@ class Settings(BaseSettings):
     redis_url: str = "memory://"  # or redis://localhost:6379/0
     bus_url: str = "memory://"  # or kafka://localhost:19092
     run_consumer: bool = True  # fold events into user state inside the API process
+    replay_speed: float = 0.0  # >0: replay the held-out log in-process (hosted demo traffic)
     run_trainer: bool = False  # online trainer inside the API process (hosted demo)
     model_poll_s: float = 1.0
     cors_origins: list[str] = ["*"]

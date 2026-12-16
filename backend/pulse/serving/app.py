@@ -87,6 +87,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     tasks = [asyncio.create_task(poll_models(ctx))]
     if ctx.cfg.run_consumer:
         tasks.append(asyncio.create_task(consume_state(ctx)))
+    if ctx.cfg.replay_speed > 0:
+        from pulse.stream.replay import replay_loop
+
+        tasks.append(asyncio.create_task(replay_loop(ctx, ctx.cfg.replay_speed)))
     if ctx.cfg.run_trainer:
         from pulse.online.trainer import run_in_process
 
