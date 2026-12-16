@@ -1,0 +1,40 @@
+{
+  "split": "random-exposure log, positives = click or long_view",
+  "user_state_as_of": "start of test window (train log only)",
+  "n_users": 20648,
+  "n_items": 7583,
+  "metrics": {
+    "recall@50": {
+      "two_tower": {
+        "value": 0.01231435031152938,
+        "ci_low": 0.01148831993444951,
+        "ci_high": 0.013356934650460154,
+        "n_users": 20648
+      },
+      "popularity": {
+        "value": 0.011200596653026952,
+        "ci_low": 0.010361576896043945,
+        "ci_high": 0.012085492922968245,
+        "n_users": 20648
+      },
+      "random_expected": 0.006593696426216537
+    },
+    "recall@300": {
+      "two_tower": {
+        "value": 0.07182347448552692,
+        "ci_low": 0.06962416347664455,
+        "ci_high": 0.07400136876338087,
+        "n_users": 20648
+      },
+      "popularity": {
+        "value": 0.05826574227155629,
+        "ci_low": 0.056662097686392875,
+        "ci_high": 0.06003981176817695,
+        "n_users": 20648
+      },
+      "random_expected": 0.039562178557299224
+    }
+  },
+  "eval_seconds": 2.2,
+  "bootstrap_samples": 200
+}

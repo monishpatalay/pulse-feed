@@ -1,0 +1,147 @@
+{
+  "split": "random-exposure log (unbiased), users with user_id % 10 != 0",
+  "n_rows": 1066814,
+  "serving_ranker": "tower",
+  "selection": "chosen by NDCG@10 on the held-out 10% of random-log users, disjoint from these rows",
+  "base_rate": {
+    "click": 0.17574197563961477,
+    "long_view": 0.08489296165967075
+  },
+  "ndcg_relevance": "is_click + long_view (graded 0-2), per user, users with >=1 positive",
+  "models": {
+    "popularity": {
+      "auc_click": {
+        "value": 0.5395634331806818,
+        "ci_low": 0.5377702310616183,
+        "ci_high": 0.5413965890225468,
+        "n_users": 24556
+      },
+      "auc_long_view": {
+        "value": 0.567957871219802,
+        "ci_low": 0.5658700790328947,
+        "ci_high": 0.570218607038548,
+        "n_users": 24556
+      },
+      "logloss_click": {
+        "value": 0.6216265903908341,
+        "ci_low": 0.620732733257367,
+        "ci_high": 0.6225550983073868,
+        "n_users": 24556
+      },
+      "mean_pred_click": 0.42087864875793457,
+      "logloss_long_view": {
+        "value": 0.43486025938935985,
+        "ci_low": 0.43337232032985273,
+        "ci_high": 0.4362766125852398,
+        "n_users": 24556
+      },
+      "mean_pred_long_view": 0.2971440255641937,
+      "gauc_click": {
+        "value": 0.5354107881264966,
+        "ci_low": 0.5329596967877852,
+        "ci_high": 0.5376762426049656,
+        "n_users": 20560
+      },
+      "ndcg@10": {
+        "value": 0.33610496365314835,
+        "ci_low": 0.3325678723836683,
+        "ci_high": 0.33960189693324766,
+        "n_users": 20648
+      }
+    },
+    "two_tower": {
+      "auc_click": {
+        "value": 0.5954958776355713,
+        "ci_low": 0.593426911866469,
+        "ci_high": 0.5974121949535982,
+        "n_users": 24556
+      },
+      "auc_long_view": {
+        "value": 0.6236586196742602,
+        "ci_low": 0.6212334081057495,
+        "ci_high": 0.6259183994187895,
+        "n_users": 24556
+      },
+      "gauc_click": {
+        "value": 0.62041837076084,
+        "ci_low": 0.6182885062597119,
+        "ci_high": 0.6222500007640157,
+        "n_users": 20560
+      },
+      "ndcg@10": {
+        "value": 0.42742043141974323,
+        "ci_low": 0.4243297896336242,
+        "ci_high": 0.4305535326326437,
+        "n_users": 20648
+      }
+    },
+    "lgbm_binary_blend": {
+      "auc_click": {
+        "value": 0.6503855967706864,
+        "ci_low": 0.6469049255553002,
+        "ci_high": 0.6543029419775062,
+        "n_users": 24556
+      },
+      "auc_long_view": {
+        "value": 0.6679092898248584,
+        "ci_low": 0.6641334749326598,
+        "ci_high": 0.6720364580925303,
+        "n_users": 24556
+      },
+      "logloss_click": {
+        "value": 0.5873001003889521,
+        "ci_low": 0.5832716356280215,
+        "ci_high": 0.5907393627235574,
+        "n_users": 24556
+      },
+      "mean_pred_click": 0.4077678513439498,
+      "logloss_long_view": {
+        "value": 0.4127520296868095,
+        "ci_low": 0.40899380307475025,
+        "ci_high": 0.4159459753624331,
+        "n_users": 24556
+      },
+      "mean_pred_long_view": 0.2861840121266056,
+      "gauc_click": {
+        "value": 0.5569107282474204,
+        "ci_low": 0.5544003538997266,
+        "ci_high": 0.5589781789791899,
+        "n_users": 20560
+      },
+      "ndcg@10": {
+        "value": 0.36433159911249313,
+        "ci_low": 0.36107141847591406,
+        "ci_high": 0.36796115470863616,
+        "n_users": 20648
+      }
+    },
+    "lgbm_lambdarank": {
+      "auc_click": {
+        "value": 0.5163915235277413,
+        "ci_low": 0.513392886222791,
+        "ci_high": 0.5192751785808618,
+        "n_users": 24556
+      },
+      "auc_long_view": {
+        "value": 0.5407487141298242,
+        "ci_low": 0.5373890782078844,
+        "ci_high": 0.5440674327810913,
+        "n_users": 24556
+      },
+      "gauc_click": {
+        "value": 0.564341771305101,
+        "ci_low": 0.5620150502640018,
+        "ci_high": 0.566635271785921,
+        "n_users": 20560
+      },
+      "ndcg@10": {
+        "value": 0.36638601602367843,
+        "ci_low": 0.3633659997936568,
+        "ci_high": 0.3699074610332744,
+        "n_users": 20648
+      }
+    }
+  },
+  "eval_seconds": 35.0,
+  "bootstrap_samples": 200
+}
