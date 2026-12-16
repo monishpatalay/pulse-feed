@@ -85,3 +85,22 @@ def test_hot_swap_picks_up_new_version(client, artifacts):
     assert _wait(lambda: client.get("/healthz").json()["model_version"] == 1)
     m = client.get("/metrics").json()
     assert m["model_swaps"] == 1 and m["recommend_latency_ms"].keys() == {"p50", "p95", "p99"}
+
+
+def test_in_process_online_trainer_publishes_versions(artifacts, monkeypatch):
+    monkeypatch.setenv("PULSE_ARTIFACTS_DIR", str(artifacts))
+    monkeypatch.setenv("PULSE_MODEL_POLL_S", "0.05")
+    monkeypatch.setenv("PULSE_RUN_TRAINER", "true")
+    monkeypatch.setenv("PULSE_ONLINE_INTERVAL_S", "0.2")
+    from pulse.serving.app import app
+
+    with TestClient(app) as c:
+        start = c.get("/healthz").json()["model_version"]
+        sid = c.post("/session", json={}).json()["session_id"]
+        recs = c.get("/recommend", params={"session_id": sid, "k": 5}).json()
+        events = [{"session_id": sid, "video_id": r["video_id"], "type": "view",
+                   "watch_ms": 30_000, "ts": 1} for r in recs]  # fmt: skip
+        c.post("/events", json={"events": events})
+        assert _wait(lambda: c.get("/healthz").json()["model_version"] > start, timeout=10)
+        trainer = c.get("/metrics").json()["trainer"]
+        assert trainer["n_examples"] >= 1 and trainer["touched_items"] >= 1

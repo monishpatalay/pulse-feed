@@ -97,6 +97,8 @@ class TwoTower(nn.Module):
     def load(cls, path: Path) -> "TwoTower":
         blob = torch.load(path, weights_only=False)
         model = cls(TowerSpec(**blob["spec"]))
+        for name in ("i_tags", "i_dur", "i_vtype", "i_num"):  # item inputs carry their own shape
+            setattr(model, name, blob["state"][name])
         model.load_state_dict(blob["state"])
         return model.eval()
 

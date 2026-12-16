@@ -54,3 +54,11 @@ def test_in_batch_loss_masks_duplicate_items():
     # negative identical to its own, capping the achievable loss at log(2).
     loss = in_batch_softmax_loss(u, i, ids, log_q, temperature=0.01)
     assert loss.item() < 0.1
+
+
+def test_save_load_roundtrip(cfg, tmp_path):
+    prep = prepare(cfg)
+    model = build_model(prep.users, prep.items, prep.pop, dim=8)
+    model.save(tmp_path / "m.pt")
+    loaded = type(model).load(tmp_path / "m.pt")
+    assert torch.allclose(model.item_vectors(), loaded.item_vectors())

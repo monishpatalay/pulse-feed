@@ -43,6 +43,13 @@ class Settings(BaseSettings):
     cors_origins: list[str] = ["*"]
     max_events_per_request: int = 100
 
+    # Online learning (PRD §6.3)
+    online_interval_s: float = 10.0
+    online_lr: float = 0.01
+    online_steps: int = 3  # passes over each interval's buffered positives
+    online_sparse_only: bool = True
+    expiry_days: float = 7.0
+
 
 def get_settings() -> Settings:
     return Settings()
