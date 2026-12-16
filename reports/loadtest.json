@@ -1,0 +1,66 @@
+{
+  "config": {
+    "concurrent_users": 32,
+    "duration_s": 60,
+    "warmup_s": 5,
+    "workers": 1,
+    "bus": "memory",
+    "state": "fakeredis",
+    "online_trainer": true
+  },
+  "hardware": {
+    "platform": "macOS-27.0.1-arm64-arm-64bit",
+    "machine": "arm64",
+    "cpu": "Apple M4",
+    "logical_cpus": 10,
+    "python": "3.12.13"
+  },
+  "recommend_ms": {
+    "n": 14238,
+    "p50": 3.97,
+    "p95": 11.23,
+    "p99": 37.02,
+    "max": 222.72
+  },
+  "events_ms": {
+    "n": 14238,
+    "p50": 2.98,
+    "p95": 10.09,
+    "p99": 20.58,
+    "max": 147.03
+  },
+  "recommend_rps": 236.6,
+  "events_requests_per_s": 236.6,
+  "errors": 0,
+  "server_side_recommend_ms": {
+    "p50": 1.69,
+    "p95": 2.26,
+    "p99": 2.82
+  },
+  "server_events_total": 57839,
+  "server_events_dropped": 0,
+  "cache_hit_rate": 0.0,
+  "state_freshness_ms": {
+    "n": 20,
+    "p50": 3.24,
+    "p95": 4.83,
+    "p99": 5.25,
+    "max": 5.36
+  },
+  "state_freshness_success": "20/20",
+  "model_freshness": {
+    "from_version": 0,
+    "to_version": 1,
+    "seconds": 4.83,
+    "trainer": {
+      "n_examples": 4812,
+      "loss": 6.2673,
+      "touched_items": 681,
+      "expired_items": 0,
+      "train_ms": 228.5,
+      "version_published": 1,
+      "updates": 1,
+      "at": 1797403526.8209221
+    }
+  }
+}

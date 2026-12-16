@@ -21,6 +21,7 @@ dependencies = [
 [dependency-groups]
 dev = [
     "httpx>=0.29.0",
+    "matplotlib>=3.11.2",
     "pytest>=8",
     "ruff>=0.6",
     "scikit-learn>=1.5",

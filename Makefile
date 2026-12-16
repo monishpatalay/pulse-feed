@@ -4,7 +4,7 @@ DATA_URL := https://zenodo.org/api/records/10439422/files/KuaiRand-Pure.tar.gz/c
 DATA_MD5 := 0820331067a3784d9691136f772b35a7
 TARBALL := data/raw/KuaiRand-Pure.tar.gz
 
-.PHONY: help setup data train eval freshness loadtest test lint format fixture up down web serve e2e
+.PHONY: help setup data train eval freshness loadtest test lint format fixture up down web serve replay e2e
 
 help:
 	@grep -E '^[a-z-]+:.*## ' Makefile | sed 's/:.*## /\t/'
@@ -50,6 +50,9 @@ web: ## Next.js dev server on :3000 (expects the API on :8000)
 
 serve: ## API on :8000 with the in-process online trainer
 	cd backend && PULSE_RUN_TRAINER=true uv run uvicorn pulse.serving.app:app --port 8000
+
+replay: ## Replay the held-out log into Redpanda (needs `make up` and an API with PULSE_BUS_URL=kafka://localhost:19092)
+	$(UV) python -m pulse.stream.replay --bus kafka://localhost:19092 --speed 600
 
 e2e: ## Frontend smoke test (Playwright, API mocked)
 	cd frontend && pnpm test:e2e
