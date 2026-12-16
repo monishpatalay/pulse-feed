@@ -34,7 +34,7 @@ jobs:
       - run: pnpm sync-reports
       - run: pnpm lint
       - run: pnpm format:check
-      - run: pnpm exec tsc --noEmit
+      - run: pnpm typecheck
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test:e2e
         env:
