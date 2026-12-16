@@ -1,6 +1,6 @@
 // Bundle ../reports/*.json (written by the backend scripts) into one file the /results page
 // imports at build time, and copy the freshness plot. Missing reports become null.
-import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 
 const SRC = new URL("../../reports/", import.meta.url);
 const OUT = new URL("../lib/reports.json", import.meta.url);
@@ -19,5 +19,8 @@ const bundle = Object.fromEntries(
 );
 writeFileSync(OUT, JSON.stringify(bundle));
 const png = new URL("freshness.png", SRC);
-if (existsSync(png)) copyFileSync(png, new URL("../public/freshness.png", import.meta.url));
+if (existsSync(png)) {
+  mkdirSync(new URL("../public/", import.meta.url), { recursive: true });
+  copyFileSync(png, new URL("../public/freshness.png", import.meta.url));
+}
 console.log(`synced reports: ${NAMES.filter((n) => bundle[n]).join(", ")}`);
