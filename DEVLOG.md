@@ -381,3 +381,28 @@ new flick; small tails (< 20 px) never count. After the fix: 12 rapid flicks mov
 300 ms (6 in 1.4 s). One flick with its momentum still moves exactly one card (wheel check 11/11).
 Feed 38/38 and reels 28/28 pass. The deltas are synthetic (shaped like trackpad momentum), not
 recorded from a real trackpad.
+
+## E2E test plan, phases 1–2: real-backend browser tests (claude_codex_test.md)
+
+The scratch browser checks are now in the repo, against a real API instead of mocks.
+`scripts/e2e-api.sh` trains on the committed fixture into a fresh temp dir (~4 s; never touches
+`data/` or `reports/`) and serves it on :8100 with rate limits, trainer and replay off. Playwright
+builds Next against it on :3100. Specs: `feed`, `engagement`, `queue`, `gestures`, `mobile`
+(iPhone-sized Chromium, real CDP touch), plus the old mocked `smoke`. 33 tests, ~3 min locally.
+
+Found and fixed on the way:
+- **BUG-02 was real.** A re-rank from the previous persona's session that landed after a switch
+  replaced the new feed's queue (PER-06/07 failed: card 20 came from the old session). Rankings
+  for any session but the current one are now dropped.
+- **Why? could not open in the first 400 ms of a page.** The reopen guard compared against a
+  `closedAt` of 0, and the production build shows its first card inside that window. It starts at
+  −∞ now.
+
+Test-harness lessons (not app bugs):
+- The first card slides in for ~1 s, so a card's box is only right once it sits flush with its
+  frame. The helper reads "one card, settled" in one atomic `page.evaluate`; two separate checks
+  raced with the exit animation.
+- Wheel gestures are told apart by event timing. With 3 parallel workers, the injected events
+  bunched up and one flick counted as up to 3 (15 cards for 12 flicks). `gestures.spec.ts` runs
+  alone in its own project, after the others.
+- WHL-04 (60 flicks) uses a mocked large feed: the fixture has only 40 videos.

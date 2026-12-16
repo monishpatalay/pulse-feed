@@ -36,6 +36,8 @@ export function useFeed() {
   const busy = useRef(false);
   const reported = useRef<number | null>(null); // video whose long view was already sent
   const latestReq = useRef(0);
+  // The session the feed on screen belongs to: rankings for any other one arrive late and are dropped.
+  const sidRef = useRef<string | null>(null);
   // Swipe back: cards behind you, and how many cards at the head of the queue a re-rank must keep
   // (the one on screen plus any you went back past).
   const behind = useRef<Card[]>([]);
@@ -59,6 +61,7 @@ export function useFeed() {
         const { session_id } = await api.session(persona);
         const recs = await api.recommend(session_id, 10);
         if (cancelled) return;
+        sidRef.current = session_id;
         setSid(session_id);
         setQueue(recs);
         setLog([]);
@@ -106,7 +109,8 @@ export function useFeed() {
     const req = ++latestReq.current;
     try {
       const recs = await api.recommend(session, 10);
-      if (req !== latestReq.current) return; // an older ranking must not overwrite a newer one
+      // An older ranking, or one for a previous persona's session, must not overwrite a newer one.
+      if (req !== latestReq.current || session !== sidRef.current) return;
       setQueue((q) => {
         const keep = q.slice(0, pinned.current);
         const skip = new Set([...shown.current, ...keep.map((c) => c.video_id)]);
@@ -224,7 +228,7 @@ export function useFeed() {
 
   // A tap on the sheet closes it on touch-down; the click that follows can land on the Why?
   // button under it and must not reopen the sheet.
-  const closedAt = useRef(0);
+  const closedAt = useRef(-Infinity); // 0 would block Why? for the first 400 ms of the page
   const closeWhy = useCallback(() => {
     closedAt.current = performance.now();
     setShowWhy(false);
@@ -257,6 +261,7 @@ export function useFeed() {
     if (!sid || queue.length === 0 || queue.length >= REFILL_BELOW || busy.current) return;
     api.recommend(sid, 10).then(
       (recs) =>
+        sid === sidRef.current &&
         setQueue((q) => [
           ...q,
           ...recs.filter(
