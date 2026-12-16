@@ -117,6 +117,14 @@ export function Screen({ feed }: { feed: FeedState }) {
           </select>
         </label>
       </div>
+      {error && current && (
+        <p
+          role="status"
+          className="absolute inset-x-[8%] top-[12.5%] z-20 rounded-full bg-accent px-3 py-1 text-center text-[11px] text-white max-lg:top-14"
+        >
+          Offline: your swipes aren&apos;t reaching the server. Retrying on the next one.
+        </p>
+      )}
 
       {/* right rail */}
       <div className="absolute right-[4%] bottom-[16%] z-20 flex flex-col items-center gap-4">

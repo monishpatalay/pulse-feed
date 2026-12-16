@@ -52,15 +52,6 @@ export function Poster({ item, fresh }: { item: Card; fresh: boolean }) {
         className="absolute inset-0 bg-gradient-to-b from-black/40 via-transparent to-black/80"
       />
 
-      <motion.p
-        initial={{ opacity: 0, y: 24, filter: "blur(8px)" }}
-        animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-        transition={{ delay: 0.15, duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
-        className="serif absolute bottom-[20%] left-[6%] text-[clamp(3rem,18cqw,5.5rem)] leading-[0.85] text-white italic drop-shadow-lg"
-      >
-        #{tagName(card.primary_tag)}
-      </motion.p>
-
       {fresh && (
         <motion.span
           initial={{ opacity: 0, y: -6 }}
@@ -72,6 +63,15 @@ export function Poster({ item, fresh }: { item: Card; fresh: boolean }) {
       )}
 
       <div className="absolute right-[22%] bottom-[7%] left-[6%] text-white">
+        {/* In the caption's flow, so a long tag or caption pushes it up instead of overlapping. */}
+        <motion.p
+          initial={{ opacity: 0, y: 24, filter: "blur(8px)" }}
+          animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+          transition={{ delay: 0.15, duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
+          className="serif mb-3 text-[clamp(3rem,18cqw,5.5rem)] leading-[0.9] break-words text-white italic drop-shadow-lg"
+        >
+          #{tagName(card.primary_tag)}
+        </motion.p>
         <p className="text-[13px] font-semibold">
           @kuairand <span className="font-normal text-white/60">· video {item.video_id}</span>
         </p>

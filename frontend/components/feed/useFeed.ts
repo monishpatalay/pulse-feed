@@ -77,6 +77,7 @@ export function useFeed() {
   const send = useCallback(async (events: FeedEvent[]) => {
     try {
       await api.events(events);
+      setError(null);
     } catch (e) {
       setError((e as Error).message);
     }
@@ -95,6 +96,7 @@ export function useFeed() {
         return [...keep, ...recs.filter((c) => !seen.has(c.video_id))];
       });
       setFreshIds(new Set(recs.map((c) => c.video_id)));
+      setError(null);
     } catch (e) {
       setError((e as Error).message);
     }

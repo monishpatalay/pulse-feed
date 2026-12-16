@@ -42,7 +42,7 @@ export function Header() {
                     />
                   )}
                   <span
-                    className={`font-mono text-[10px] ${active ? "text-paper/60" : "text-muted"}`}
+                    className={`hidden font-mono text-[10px] min-[360px]:inline ${active ? "text-paper/60" : "text-muted"}`}
                   >
                     {item.n}
                   </span>
