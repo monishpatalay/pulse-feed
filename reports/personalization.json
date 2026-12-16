@@ -1,0 +1,197 @@
+{
+ "model": {
+  "model_version": 1009,
+  "ranker_mode": "tower_affinity",
+  "affinity_weight": 0.4
+ },
+ "topic_sizes": {
+  "sunset": 41,
+  "kitten": 35,
+  "rabbit": 82,
+  "dog": 96,
+  "birds": 220,
+  "coffee": 418,
+  "flowers": 606,
+  "mountains": 732,
+  "rainforest": 1437
+ },
+ "cold_control_topics": [
+  "birds",
+  "aurora",
+  "sports car",
+  "rainforest",
+  "bicycle",
+  "coffee",
+  "mountains",
+  "guitar",
+  "fireworks",
+  "puppy",
+  "cat",
+  "forest"
+ ],
+ "experiments": {
+  "REC-04_five_swipe_adaptation": {
+   "sunset": {
+    "hits_in_5": 5,
+    "first_hit_at": 1,
+    "control_hits_in_5": 0
+   },
+   "kitten": {
+    "hits_in_5": 5,
+    "first_hit_at": 1,
+    "control_hits_in_5": 0
+   },
+   "rabbit": {
+    "hits_in_5": 5,
+    "first_hit_at": 1,
+    "control_hits_in_5": 0
+   },
+   "dog": {
+    "hits_in_5": 5,
+    "first_hit_at": 1,
+    "control_hits_in_5": 0
+   },
+   "birds": {
+    "hits_in_5": 5,
+    "first_hit_at": 1,
+    "control_hits_in_5": 1
+   },
+   "coffee": {
+    "hits_in_5": 5,
+    "first_hit_at": 1,
+    "control_hits_in_5": 0
+   },
+   "flowers": {
+    "hits_in_5": 5,
+    "first_hit_at": 1,
+    "control_hits_in_5": 0
+   },
+   "mountains": {
+    "hits_in_5": 5,
+    "first_hit_at": 1,
+    "control_hits_in_5": 0
+   },
+   "rainforest": {
+    "hits_in_5": 5,
+    "first_hit_at": 1,
+    "control_hits_in_5": 1
+   }
+  },
+  "REC-05_common_topic_retention": {
+   "coffee": {
+    "hits_in_10": 10,
+    "control_hits_in_10": 1
+   },
+   "flowers": {
+    "hits_in_10": 10,
+    "control_hits_in_10": 0
+   },
+   "mountains": {
+    "hits_in_10": 10,
+    "control_hits_in_10": 1
+   },
+   "rainforest": {
+    "hits_in_10": 10,
+    "control_hits_in_10": 1
+   }
+  },
+  "REC-06_small_topic_retention": {
+   "sunset": {
+    "hits_in_12": 12,
+    "control_hits_in_12": 0
+   },
+   "kitten": {
+    "hits_in_12": 12,
+    "control_hits_in_12": 0
+   },
+   "rabbit": {
+    "hits_in_12": 12,
+    "control_hits_in_12": 0
+   },
+   "dog": {
+    "hits_in_12": 12,
+    "control_hits_in_12": 0
+   }
+  },
+  "REC-07_boredom_recovery": {
+   "sunset": {
+    "reached_3_likes": true,
+    "cards_to_3_likes": 2,
+    "first_other_topic_at": 3,
+    "topic_in_next_8": 2
+   },
+   "kitten": {
+    "reached_3_likes": true,
+    "cards_to_3_likes": 2,
+    "first_other_topic_at": 3,
+    "topic_in_next_8": 2
+   },
+   "rabbit": {
+    "reached_3_likes": true,
+    "cards_to_3_likes": 2,
+    "first_other_topic_at": 3,
+    "topic_in_next_8": 3
+   },
+   "dog": {
+    "reached_3_likes": true,
+    "cards_to_3_likes": 2,
+    "first_other_topic_at": 3,
+    "topic_in_next_8": 2
+   },
+   "birds": {
+    "reached_3_likes": true,
+    "cards_to_3_likes": 2,
+    "first_other_topic_at": 4,
+    "topic_in_next_8": 3
+   },
+   "coffee": {
+    "reached_3_likes": true,
+    "cards_to_3_likes": 2,
+    "first_other_topic_at": 4,
+    "topic_in_next_8": 3
+   },
+   "flowers": {
+    "reached_3_likes": true,
+    "cards_to_3_likes": 2,
+    "first_other_topic_at": 4,
+    "topic_in_next_8": 3
+   },
+   "mountains": {
+    "reached_3_likes": true,
+    "cards_to_3_likes": 2,
+    "first_other_topic_at": 4,
+    "topic_in_next_8": 4
+   },
+   "rainforest": {
+    "reached_3_likes": true,
+    "cards_to_3_likes": 2,
+    "first_other_topic_at": 4,
+    "topic_in_next_8": 4
+   }
+  },
+  "REC-08_preference_switch": {
+   "coffee->kitten": {
+    "a_in_window1": 10,
+    "b_in_window1": 0,
+    "a_in_window2": 8,
+    "b_in_window2": 0
+   },
+   "dog->sunset": {
+    "a_in_window1": 10,
+    "b_in_window1": 0,
+    "a_in_window2": 5,
+    "b_in_window2": 0
+   },
+   "birds->rabbit": {
+    "a_in_window1": 10,
+    "b_in_window1": 0,
+    "a_in_window2": 7,
+    "b_in_window2": 0
+   }
+  },
+  "session_isolation": {
+   "other_session_unchanged": true
+  }
+ },
+ "method": "Runs the API in-process on the full artifacts (data/artifacts) with the online trainer OFF, so the\nmodel is frozen and every effect measured comes from live session state. It follows the app's\ncall pattern (frontend useFeed.ts): each displayed card is the head of a fresh\n`/recommend?mark_seen=false` ranking minus cards already shown; the session learns only from\nevents, and the script waits until the API has applied them before re-ranking.\n\nEngage = like + a view watched to the long-view mark, as the app reports it.\nSkip = a 0.5 s view (a quick skip).\nA topic is a video's primary tag, named as in the app (frontend/lib/photos.json). A seeded run\nstarts by engaging with the topic's most-exposed video, as if the viewer had just found it. The\nmatched control is a fresh session that skips everything, with no seed.\nWrites reports/personalization.json. No thresholds are applied (§7.2: measure first)."
+}

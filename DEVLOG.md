@@ -445,3 +445,34 @@ Backend 68 tests (was 46); browser 42 (was 1). The fixture API fixtures moved to
   49/49. One run before those failed QUE-14 (slow /events, fast swipes); the error was not
   captured, and the test passed 3/3 alone and 3/3 in later full runs. It is noted as a possible
   flake, not fixed.
+
+## E2E test plan, phase 5: personalization baselines (measurement only)
+
+`make personalization` (`scripts/personalization_baseline.py`) runs the API in-process on the full
+artifacts with the online trainer off (frozen model v1009, tower_affinity, λ 0.4). It drives the
+feed the way the app does: the displayed card is the head of a fresh `mark_seen=false` ranking
+minus cards already shown, and it waits for each event to be applied before re-ranking. Engage =
+like + a view to the long-view mark. Skip = 0.5 s. A run is seeded by engaging with the topic's
+most-exposed video. Two runs gave byte-identical reports. Results (`reports/personalization.json`):
+
+| Experiment | Result |
+|---|---|
+| REC-04, 5 cards after one seed | 5/5 on-topic for all 9 topics, first at card 1 (cold control: 0–1/5) |
+| REC-05, common topics (coffee, flowers, mountains, rainforest) | 10/10 each (control 0–1/10) |
+| REC-06, small topics (sunset 41, kitten 35, rabbit 82, dog 96) | 12/12 each (control 0/12) |
+| REC-07, 3 likes, then quick-skip the topic | another topic by card 3–4 of 8; the topic still 2–4 of the next 8 |
+| REC-08, 10 cards of A, then one B engagement and B-only policy | **B 0/10 in window 2 for all 3 pairs**; A still 5–8/10 |
+| Session isolation | another session's ranking unchanged |
+
+**REC-08 is a real gap, not a script artifact.** After 11 coffee positives and 1 kitten, the state
+holds both (coffee 11, kitten 1), but no kitten video is in the top 50. One engagement can't outweigh
+a long run on another topic, and skipping A wears it down only slowly. It is recorded, not fixed
+(phase 5 is measurement only; fixing it is Phase 6+ ranking work).
+
+Script bug found on the way: the most-exposed rabbit video has `duration_s` 0, so "watch the full
+duration" sent a 0 ms view, which the API rightly reads as a quick skip that cancels the like (rabbit
+showed 0/12). The script now watches to the long-view mark, the same rule as the app (`longViewAt`).
+"fox" has no videos as a primary tag, so mountains replaced it.
+
+The baselines are near-ceiling on 1-topic follow tests. Proposed thresholds should come from
+spreads across more seeds and topics, not from these 9 runs.

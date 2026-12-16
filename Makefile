@@ -4,7 +4,7 @@ DATA_URL := https://zenodo.org/api/records/10439422/files/KuaiRand-Pure.tar.gz/c
 DATA_MD5 := 0820331067a3784d9691136f772b35a7
 TARBALL := data/raw/KuaiRand-Pure.tar.gz
 
-.PHONY: help setup data train eval freshness loadtest test lint format fixture up down web serve replay e2e
+.PHONY: help setup data train eval freshness loadtest personalization test lint format fixture up down web serve replay e2e
 
 help:
 	@grep -E '^[a-z-]+:.*## ' Makefile | sed 's/:.*## /\t/'
@@ -31,6 +31,9 @@ freshness: ## Static vs daily retrain vs online updates (slow: ~16 retrains) -> 
 
 loadtest: ## Start the API with the online trainer and measure latency/freshness -> reports/loadtest.json
 	$(UV) python ../scripts/loadtest.py
+
+personalization: ## Measure visible-feed personalization baselines (frozen model) -> reports/personalization.json
+	$(UV) python ../scripts/personalization_baseline.py
 
 test: ## Backend tests on the fixture dataset
 	$(UV) pytest -q
