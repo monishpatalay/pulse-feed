@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Card, type FeedEvent, type Persona } from "@/lib/api";
-import { signalFor, type Signal } from "./signals";
+import { longViewAt, signalFor, type Signal } from "./signals";
 
 const REFILL_BELOW = 4;
 const LOG_LEN = 8;
@@ -27,6 +27,8 @@ export function useFeed() {
   const [likeBurst, setLikeBurst] = useState(0);
   const shownAt = useRef(0);
   const busy = useRef(false);
+  const reported = useRef<number | null>(null); // video whose long view was already sent
+  const latestReq = useRef(0);
   const current = queue[0];
 
   const flash = (control: Control) => setPressed({ control, at: performance.now() });
@@ -80,6 +82,42 @@ export function useFeed() {
     }
   }, []);
 
+  // Re-rank everything after the card on screen. Called on a like and at the long-view mark, so
+  // the card you swipe to already reflects what you just did (not one card later).
+  const refreshTail = useCallback(async (session: string) => {
+    const req = ++latestReq.current;
+    try {
+      const recs = await api.recommend(session, 10);
+      if (req !== latestReq.current) return; // an older ranking must not overwrite a newer one
+      setQueue((q) => {
+        const keep = q.slice(0, 1);
+        const seen = new Set(keep.map((c) => c.video_id));
+        return [...keep, ...recs.filter((c) => !seen.has(c.video_id))];
+      });
+      setFreshIds(new Set(recs.map((c) => c.video_id)));
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }, []);
+
+  // Watching past the long-view mark is a positive: report it then, not at the swipe.
+  useEffect(() => {
+    if (!sid || !current) return;
+    const at = longViewAt(current.card.duration_s);
+    const id = setTimeout(() => {
+      reported.current = current.video_id;
+      const ev: FeedEvent = {
+        session_id: sid,
+        video_id: current.video_id,
+        type: "view",
+        watch_ms: Math.round(at),
+        ts: Date.now(),
+      };
+      void send([ev]).then(() => refreshTail(sid));
+    }, at);
+    return () => clearTimeout(id);
+  }, [sid, current, send, refreshTail]);
+
   const next = useCallback(async () => {
     if (!sid || !current || busy.current) return;
     busy.current = true;
@@ -94,30 +132,25 @@ export function useFeed() {
     });
     setQueue((q) => q.slice(1));
     shownAt.current = performance.now();
-    await send([
-      {
-        session_id: sid,
-        video_id: current.video_id,
-        type: "view",
-        watch_ms: watch,
-        ts: Date.now(),
-      },
-    ]);
+    // ponytail: a long view already sent at the mark is not re-sent; the extra seconds past it
+    // carry no signal the server uses.
+    if (reported.current !== current.video_id) {
+      await send([
+        {
+          session_id: sid,
+          video_id: current.video_id,
+          type: "view",
+          watch_ms: watch,
+          ts: Date.now(),
+        },
+      ]);
+    }
     try {
-      // Re-rank everything after the card now on screen: a swipe shows up one card later.
-      const recs = await api.recommend(sid, 10);
-      setQueue((q) => {
-        const keep = q.slice(0, 1);
-        const seen = new Set(keep.map((c) => c.video_id));
-        return [...keep, ...recs.filter((c) => !seen.has(c.video_id))];
-      });
-      setFreshIds(new Set(recs.map((c) => c.video_id)));
-    } catch (e) {
-      setError((e as Error).message);
+      await refreshTail(sid);
     } finally {
       busy.current = false;
     }
-  }, [sid, current, send]);
+  }, [sid, current, send, refreshTail]);
 
   const like = useCallback(() => {
     if (!sid || !current) return;
@@ -126,8 +159,10 @@ export function useFeed() {
     if (liked.has(current.video_id)) return;
     setLiked((s) => new Set(s).add(current.video_id));
     remember({ video: current.video_id, tag: current.card.primary_tag, signal: "like", ms: 0 });
-    void send([{ session_id: sid, video_id: current.video_id, type: "like", ts: Date.now() }]);
-  }, [sid, current, liked, send]);
+    void send([{ session_id: sid, video_id: current.video_id, type: "like", ts: Date.now() }]).then(
+      () => refreshTail(sid),
+    );
+  }, [sid, current, liked, send, refreshTail]);
 
   const toggleWhy = useCallback(() => {
     flash("why");

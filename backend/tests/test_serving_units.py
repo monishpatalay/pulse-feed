@@ -80,6 +80,20 @@ def test_state_store_apply_and_persona_seed():
     asyncio.run(run())
 
 
+def test_like_and_full_watch_of_one_video_count_once():
+    async def run():
+        store = StateStore(FakeAsyncRedis(decode_responses=True), history_len=4)
+        tables = _tables()
+        await store.create_session("c", None)
+        await store.apply([_event(session_id="c", video_id=2, type="like")], tables)
+        await store.apply([_event(session_id="c", video_id=2, watch_ms=20_000)], tables)
+        st = await store.get("c")
+        assert st.n_pos == 1 and st.tag_pos == {3: 1}
+        assert (st.hist_items == 2).sum() == 1
+
+    asyncio.run(run())
+
+
 def test_memory_bus_fans_out_to_every_group():
     async def run():
         bus = MemoryBus()

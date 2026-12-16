@@ -87,7 +87,7 @@ counter (share of the session's positives on the item's tag). λ ∈ {0.02, 0.05
 chosen on the held-out selection users like every other mode: λ = 0.2 wins. On test users it
 improves GAUC 0.620 → 0.628 (non-overlapping 95% CIs) and NDCG@10 0.428 → 0.433 (overlapping
 CIs). Live: one fully-watched swipe moves the target tag to 40% of the next 10 cards, which is the
-ceiling allowed by the diversity rule (max 2 per tag in any 5 cards).
+ceiling allowed by the diversity rule (max 2 per tag in any 5 cards) within one fetched list (see "I liked bicycle" below for what the app actually shows).
 
 ### Serving (items 5–6)
 - The API loads only `data/artifacts/` (tower.npz, ranker, serving_tables.npz, personas.json):
@@ -194,7 +194,33 @@ Instrument Serif + Geist, one vermilion accent), Awwwards-style.
   stand-in topic ("dog", "ocean", ...) and cards show Creative Commons photos of that topic from
   Openverse (`scripts/fetch_photos.py` → `frontend/lib/photos.json`, no API key, credited on card).
   The topic names are cosmetic; the tag behaviour underneath is real.
-- Manual check against the running API (liking only one topic, skipping the rest): the topic's
-  share went from 1/10 to 4/10 after the first batch of likes. 4/10 is the ceiling set by the
-  rerank diversity rule (≤2 per tag in any 5). It fell back to 1–2/10 after ~5 rounds, most likely
-  because the unseen videos of that tag in the 300-item retrieval pool run out (not yet verified).
+- First check, against the API alone (liking only one topic, skipping the rest): 1/10 → 4/10 of
+  each fetched list. That measured the wrong thing. The app does not show a list; it shows the
+  head of a list re-fetched on every swipe.
+
+### "I liked bicycle and still got rainforest": what was actually wrong
+Tested by driving the real app in a browser (Playwright: like or watch one topic, skip the rest,
+read the card on screen after each swipe) and by tracing its network calls. Four causes:
+1. **One-card lag (frontend bug).** The app re-ranked only after a swipe and kept the card already
+   queued next, so the card after a like or a full watch was chosen before it. A like never
+   re-ranked. Fix: re-rank the cards behind the one on screen on a like and when the long-view
+   mark is crossed (the view is reported then, not at the swipe).
+2. **Out-of-order responses (frontend race).** A ranking requested before a like could arrive
+   after the post-like one and overwrite it. Fix: drop responses older than the latest request.
+3. **Double counting (backend bug).** A like plus a full watch of one video added it to the
+   history twice ("similar to 2 videos you watched" after one). Fix: a per-session set of videos
+   already counted (`s:{sid}:posv`); test `test_like_and_full_watch_of_one_video_count_once`.
+4. **Rainforest is the default filler.** Tag 39 ("rainforest") is 19% of the catalog and leads a
+   new viewer's popularity prior.
+
+After fixes 1–3, browser runs (like or long-view the first card's topic, skip others): 10/10
+same topic in the next 10 for birds, coffee, rainforest; 9/10 for flowers. Before: 3–6 of 12.
+The rerank rule "≤2 per tag in any 5" only applies inside one fetched list. Because the app shows
+the head of a fresh list after every swipe, it does not cap what you see in a row.
+
+Still open (measured, not fixed):
+- **Small tags can't be followed.** After a sunset like (41 videos), 1 sunset video is in the
+  300-item retrieval pool (bicycle: 11, coffee: 35); the best same-tag cosine (0.336) is below
+  the 300th candidate's (0.401). The tag bonus only re-ranks what retrieval returns.
+- **Skips teach nothing.** Only positives move the live tag share, so after liking coffee 3 times
+  and then skipping every coffee, 12 of the next 13 cards were still coffee.

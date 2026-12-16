@@ -6,6 +6,7 @@ Keys (all expire after `ttl_s` of inactivity):
   s:{sid}:seen  list  item ids already shown, newest first (dedupe)
   s:{sid}:cnt   hash  events, clicks, pos, t<tag> (positives per primary tag)
   s:{sid}:v     int   bumps on every applied event (cache key)
+  s:{sid}:posv  set   item ids already counted as positive (a like + full watch count once)
 
 PULSE_REDIS_URL=memory:// uses fakeredis in-process (hosted demo); redis://... uses real Redis.
 """
@@ -89,7 +90,7 @@ class StateStore:
         return bool(await self.r.exists(self._k(sid, "meta")))
 
     def _touch(self, p, sid: str) -> None:
-        for part in ("meta", "hist", "seen", "cnt", "v"):
+        for part in ("meta", "hist", "seen", "cnt", "v", "posv"):
             p.expire(self._k(sid, part), self.ttl_s)
 
     async def mark_seen(self, sid: str, items: list[int]) -> None:
@@ -102,24 +103,33 @@ class StateStore:
 
     async def apply(self, events: list[Event], tables: ServingTables) -> int:
         """Fold a batch of events into session state. Returns how many were applied."""
+        events = [e for e in events if e.video_id < tables.n_items]
+        dur_ms = tables.items.duration_s * 1000
+        sigs = [derive_signals(e, float(dur_ms[e.video_id])) for e in events]
+        # A like and a full watch of the same video are one positive, not two: SADD says which
+        # positives are a session's first for that video (one extra round trip per batch).
+        first: dict[int, int] = {}
+        pos_idx = [i for i, s in enumerate(sigs) if s.positive]
+        if pos_idx:
+            q = self.r.pipeline(transaction=False)
+            for i in pos_idx:
+                q.sadd(self._k(events[i].session_id, "posv"), events[i].video_id)
+            first = dict(zip(pos_idx, await q.execute(), strict=True))
         p = self.r.pipeline(transaction=False)
         applied = 0
-        for e in events:
-            if e.video_id >= tables.n_items:
-                continue
+        for i, (e, s) in enumerate(zip(events, sigs, strict=True)):
             sid = e.session_id
             if e.source == "replay":
                 p.hsetnx(
                     self._k(sid, "meta"), "user_id", e.user_id if e.user_id is not None else -1
                 )
-            s = derive_signals(e, float(tables.items.duration_s[e.video_id]) * 1000)
             p.lpush(self._k(sid, "seen"), e.video_id)
             p.ltrim(self._k(sid, "seen"), 0, SEEN_LEN - 1)
             if s.exposure:
                 p.hincrby(self._k(sid, "cnt"), "events", 1)
             if s.click and not s.like:
                 p.hincrby(self._k(sid, "cnt"), "clicks", 1)
-            if s.positive:
+            if s.positive and first[i]:
                 tag = int(tables.items.primary_tag[e.video_id])
                 p.lpush(self._k(sid, "hist"), f"{e.video_id}:{s.weight}")
                 p.ltrim(self._k(sid, "hist"), 0, self.history_len - 1)
