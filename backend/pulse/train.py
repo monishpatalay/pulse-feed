@@ -13,6 +13,7 @@ import torch
 from pulse.config import get_settings
 from pulse.eval.metrics import ndcg_per_group
 from pulse.models.ranker import (
+    AFFINITY_GRID,
     RANK_MODES,
     RankContext,
     Ranker,
@@ -22,6 +23,7 @@ from pulse.models.ranker import (
 )
 from pulse.models.two_tower import build_model, export_numpy, item_log_q, train_steps
 from pulse.pipeline import history_for, prepare, tower_examples
+from pulse.serving.tables import build_tables
 
 
 def main() -> None:
@@ -54,6 +56,9 @@ def main() -> None:
     model.save(cfg.artifacts_dir / "two_tower.pt")
     tower = export_numpy(model)
     tower.save(cfg.artifacts_dir / "tower.npz")
+    build_tables(prep.raw.train, prep.items, prep.pop, prep.users, cfg.history_len).save(
+        cfg.artifacts_dir
+    )
     timings["tower_train_s"] = time.perf_counter() - t0
 
     # --- ranker (rows from the late window; history from the whole train log, point-in-time) ---
@@ -88,19 +93,26 @@ def main() -> None:
         prep.users, prep.items, prep.pop, tower,
         history_for(pl.concat([prep.raw.train, prep.raw.replay]), prep.items), cfg.history_len,
     )  # fmt: skip
-    sel_preds = ranker.predict(features_for_log(sel_ctx, sel))
+    x_sel = features_for_log(sel_ctx, sel)
     sel_rel, sel_users = (sel["is_click"] + sel["long_view"]).to_numpy(), sel["user_id"].to_numpy()
-    val_preds = ranker.predict(xv)
+
+    def ndcg_by_mode(x: np.ndarray, users: np.ndarray, rel: np.ndarray) -> dict[str, float]:
+        out = {}
+        for w in AFFINITY_GRID:  # each affinity weight is its own candidate
+            ranker.affinity_weight = w
+            p = ranker.predict(x)
+            for m in RANK_MODES:
+                key = f"tower_affinity@{w}" if m == "tower_affinity" else m
+                out[key] = float(ndcg_per_group(users, rel, p[m], 10)[1].mean())
+        return out
+
     val_ndcg = {
-        "standard_val_day": {
-            m: float(ndcg_per_group(uv, cv + lv, val_preds[m], 10)[1].mean()) for m in RANK_MODES
-        },
-        "random_selection_users": {
-            m: float(ndcg_per_group(sel_users, sel_rel, sel_preds[m], 10)[1].mean())
-            for m in RANK_MODES
-        },
+        "standard_val_day": ndcg_by_mode(xv, uv, cv + lv),
+        "random_selection_users": ndcg_by_mode(x_sel, sel_users, sel_rel),
     }
-    ranker.mode = max(RANK_MODES, key=lambda m: val_ndcg["random_selection_users"][m])
+    best = max(val_ndcg["random_selection_users"], key=val_ndcg["random_selection_users"].get)
+    ranker.mode, _, w = best.partition("@")
+    ranker.affinity_weight = float(w) if w else AFFINITY_GRID[0]
     ranker.save(cfg.artifacts_dir)
     timings["ranker_train_s"] = time.perf_counter() - t0
 
@@ -116,6 +128,7 @@ def main() -> None:
         },
         "ranker_val_ndcg@10": val_ndcg,
         "ranker_mode": ranker.mode,
+        "ranker_affinity_weight": ranker.affinity_weight,
         "timings_s": {k: round(v, 1) for k, v in timings.items()},
         "config": json.loads(cfg.model_dump_json()),
     }

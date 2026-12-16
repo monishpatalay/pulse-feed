@@ -1,0 +1,163 @@
+"""Per-session user state in Redis: the millisecond layer of the real-time loop.
+
+Keys (all expire after `ttl_s` of inactivity):
+  s:{sid}:meta  hash  user_id (-1 = anonymous), created_ms
+  s:{sid}:hist  list  "item:weight" of positives, newest first, capped at history_len
+  s:{sid}:seen  list  item ids already shown, newest first (dedupe)
+  s:{sid}:cnt   hash  events, clicks, pos, t<tag> (positives per primary tag)
+  s:{sid}:v     int   bumps on every applied event (cache key)
+
+PULSE_REDIS_URL=memory:// uses fakeredis in-process (hosted demo); redis://... uses real Redis.
+"""
+
+import time
+from dataclasses import dataclass
+
+import numpy as np
+
+from pulse.serving.tables import Persona, ServingTables
+from pulse.stream.events import Event, derive_signals
+
+SEEN_LEN = 200
+
+
+def connect(url: str):
+    if url.startswith("memory://"):
+        from fakeredis import FakeAsyncRedis
+
+        return FakeAsyncRedis(decode_responses=True)
+    from redis.asyncio import Redis
+
+    return Redis.from_url(url, decode_responses=True)
+
+
+@dataclass(frozen=True)
+class UserState:
+    session_id: str
+    user_id: int | None
+    version: int
+    hist_items: np.ndarray  # [L] oldest first, -1 = pad
+    hist_weights: np.ndarray  # [L]
+    seen: frozenset[int]
+    n_events: int
+    n_clicks: int
+    n_pos: int
+    tag_pos: dict[int, int]
+
+    def counters(self, tags: np.ndarray) -> np.ndarray:
+        """Same 4 columns as HistoryIndex.counters, for N candidate items with primary `tags`."""
+        tag_n = np.array([self.tag_pos.get(int(t), 0) for t in tags], dtype=np.float32)
+        n = len(tags)
+        return np.column_stack(
+            [
+                np.full(n, self.n_events),
+                np.full(n, self.n_clicks / max(self.n_events, 1)),
+                np.full(n, self.n_pos),
+                tag_n / max(self.n_pos, 1),
+            ]
+        ).astype(np.float32)
+
+
+class StateStore:
+    def __init__(self, redis, history_len: int, ttl_s: int = 86_400):
+        self.r = redis
+        self.history_len = history_len
+        self.ttl_s = ttl_s
+
+    @staticmethod
+    def _k(sid: str, part: str) -> str:
+        return f"s:{sid}:{part}"
+
+    async def create_session(self, sid: str, persona: Persona | None) -> None:
+        p = self.r.pipeline(transaction=True)
+        uid = persona.user_id if persona else -1
+        p.hset(
+            self._k(sid, "meta"), mapping={"user_id": uid, "created_ms": int(time.time() * 1000)}
+        )
+        if persona:
+            # Seed with the persona's real history so the feed starts personalized.
+            hist = [f"{i}:{w}" for i, w in reversed(persona.history)]
+            if hist:
+                p.rpush(self._k(sid, "hist"), *hist)
+            counts = {"events": persona.n_events, "clicks": persona.n_clicks, "pos": persona.n_pos}
+            counts |= {f"t{t}": n for t, n in persona.tag_pos.items()}
+            p.hset(self._k(sid, "cnt"), mapping=counts)
+        self._touch(p, sid)
+        await p.execute()
+
+    async def exists(self, sid: str) -> bool:
+        return bool(await self.r.exists(self._k(sid, "meta")))
+
+    def _touch(self, p, sid: str) -> None:
+        for part in ("meta", "hist", "seen", "cnt", "v"):
+            p.expire(self._k(sid, part), self.ttl_s)
+
+    async def mark_seen(self, sid: str, items: list[int]) -> None:
+        if not items:
+            return
+        p = self.r.pipeline(transaction=False)
+        p.lpush(self._k(sid, "seen"), *items)
+        p.ltrim(self._k(sid, "seen"), 0, SEEN_LEN - 1)
+        await p.execute()
+
+    async def apply(self, events: list[Event], tables: ServingTables) -> int:
+        """Fold a batch of events into session state. Returns how many were applied."""
+        p = self.r.pipeline(transaction=False)
+        applied = 0
+        for e in events:
+            if e.video_id >= tables.n_items:
+                continue
+            sid = e.session_id
+            if e.source == "replay":
+                p.hsetnx(
+                    self._k(sid, "meta"), "user_id", e.user_id if e.user_id is not None else -1
+                )
+            s = derive_signals(e, float(tables.items.duration_s[e.video_id]) * 1000)
+            p.lpush(self._k(sid, "seen"), e.video_id)
+            p.ltrim(self._k(sid, "seen"), 0, SEEN_LEN - 1)
+            if s.exposure:
+                p.hincrby(self._k(sid, "cnt"), "events", 1)
+            if s.click and not s.like:
+                p.hincrby(self._k(sid, "cnt"), "clicks", 1)
+            if s.positive:
+                tag = int(tables.items.primary_tag[e.video_id])
+                p.lpush(self._k(sid, "hist"), f"{e.video_id}:{s.weight}")
+                p.ltrim(self._k(sid, "hist"), 0, self.history_len - 1)
+                p.hincrby(self._k(sid, "cnt"), "pos", 1)
+                p.hincrby(self._k(sid, "cnt"), f"t{tag}", 1)
+            p.incr(self._k(sid, "v"))
+            self._touch(p, sid)
+            applied += 1
+        if applied:
+            await p.execute()
+        return applied
+
+    async def get(self, sid: str) -> UserState | None:
+        p = self.r.pipeline(transaction=False)
+        p.hgetall(self._k(sid, "meta"))
+        p.lrange(self._k(sid, "hist"), 0, self.history_len - 1)
+        p.lrange(self._k(sid, "seen"), 0, SEEN_LEN - 1)
+        p.hgetall(self._k(sid, "cnt"))
+        p.get(self._k(sid, "v"))
+        meta, hist, seen, cnt, version = await p.execute()
+        if not meta:
+            return None
+        items = np.full(self.history_len, -1, dtype=np.int64)
+        weights = np.zeros(self.history_len, dtype=np.float32)
+        parsed = [h.split(":") for h in reversed(hist)]  # oldest first
+        if parsed:
+            items[-len(parsed) :] = [int(i) for i, _ in parsed]
+            weights[-len(parsed) :] = [float(w) for _, w in parsed]
+        uid = int(meta.get("user_id", -1))
+        return UserState(
+            session_id=sid,
+            user_id=None if uid < 0 else uid,
+            version=int(version or 0),
+            hist_items=items,
+            hist_weights=weights,
+            seen=frozenset(int(x) for x in seen),
+            n_events=int(cnt.get("events", 0)),
+            n_clicks=int(cnt.get("clicks", 0)),
+            n_pos=int(cnt.get("pos", 0)),
+            tag_pos={int(k[1:]): int(v) for k, v in cnt.items() if k.startswith("t")},
+        )

@@ -68,7 +68,7 @@ rows that do not transfer to random exposure.
 (NDCG@10 0.904–0.912 for all, the feed there is near-saturated with clicks). So 10% of random-log
 users (`user_id % 10 == 0`) are held out for *selection only*; reported metrics use the other 90%.
 On the selection users the tower score wins (0.432 vs 0.375 lambdarank, 0.361 blend), so the
-serving ranker is `tower`, recorded in `data/artifacts/ranker_mode.txt`. LightGBM probabilities
+serving ranker was `tower` (superseded below by `tower_affinity`), recorded in `data/artifacts/ranker_mode.json`. LightGBM probabilities
 are still used for the "why this?" signal and reported as baselines.
 
 ### Metrics
@@ -76,3 +76,27 @@ are still used for the "why this?" signal and reported as baselines.
   user-level bootstrap over 1.07M rows takes seconds.
 - Bootstrap resamples **users**, not rows: rows from one user are correlated, and row-level
   resampling would understate the intervals.
+
+### Real-time tag affinity (serving mode `tower_affinity`)
+A live test showed weak adaptation: after fully watching one tag for 5 rounds, its share of the
+top 10 stayed at ~10%. Diagnosis (`two-tower only`, anonymous session): 1 / 5 / 10 fully-watched
+same-tag videos give a top-10 share of 0.19 / 0.25 / 0.27 vs a 0.05 base rate, so the tower adapts
+but saturates (the anonymous user vector keeps a popularity prior).
+Fix: score = tower cosine + λ · user_tag_share, where user_tag_share is the real-time Redis
+counter (share of the session's positives on the item's tag). λ ∈ {0.02, 0.05, 0.1, 0.2, 0.4} is
+chosen on the held-out selection users like every other mode: λ = 0.2 wins. On test users it
+improves GAUC 0.620 → 0.628 (non-overlapping 95% CIs) and NDCG@10 0.428 → 0.433 (overlapping
+CIs). Live: one fully-watched swipe moves the target tag to 40% of the next 10 cards, which is the
+ceiling allowed by the diversity rule (max 2 per tag in any 5 cards).
+
+### Serving (items 5–6)
+- The API loads only `data/artifacts/` (tower.npz, ranker, serving_tables.npz, personas.json):
+  no raw dataset, no torch. p95 `/recommend` ≈ 6.6 ms on an M4 in the first smoke test (the formal
+  load test is item 8).
+- `/events` → EventBus → state consumer → Redis. Labels are derived server-side from watch time
+  (skip < 1.5 s; long view ≥ min(5 s, 70% of duration)), not from the client's label.
+- Hot swap: the trainer writes `versions/tower_v{n}.npz` and atomically `os.replace`s
+  `versions/LATEST`; the API polls it and swaps one reference, so a request never mixes versions.
+- Redis via `PULSE_REDIS_URL` (`memory://` = fakeredis in-process for the hosted demo). Bus via
+  `PULSE_BUS_URL` (`memory://` or `kafka://`). The Kafka/Redpanda path is written but **not yet
+  verified**: Docker is not installed on the dev machine yet.

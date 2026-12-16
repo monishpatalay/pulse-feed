@@ -11,10 +11,20 @@ dependencies = [
     "lightgbm>=4.5",
     "pydantic>=2.8",
     "pydantic-settings>=2.4",
+    "fastapi>=0.168.1",
+    "uvicorn[standard]>=0.57.0",
+    "redis>=8.2.1",
+    "fakeredis>=2.41.0",
+    "aiokafka>=0.15.0",
 ]
 
 [dependency-groups]
-dev = ["pytest>=8", "ruff>=0.6", "scikit-learn>=1.5"]
+dev = [
+    "httpx>=0.29.0",
+    "pytest>=8",
+    "ruff>=0.6",
+    "scikit-learn>=1.5",
+]
 
 [tool.uv]
 package = true

@@ -1,0 +1,87 @@
+"""API integration test on models trained from the fixture (memory bus + fakeredis)."""
+
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from pulse.models.tower_np import NumpyTower
+from pulse.online.versions import publish_version
+
+FIXTURE = Path(__file__).parent / "fixtures" / "kuairand"
+
+
+@pytest.fixture(scope="module")
+def artifacts(tmp_path_factory) -> Path:
+    out = tmp_path_factory.mktemp("artifacts")
+    env = {**os.environ, "PULSE_RAW_DIR": str(FIXTURE), "PULSE_ARTIFACTS_DIR": str(out),
+           "PULSE_EPOCHS": "2", "PULSE_BATCH_SIZE": "256"}  # fmt: skip
+    subprocess.run([sys.executable, "-m", "pulse.train"], env=env, check=True, capture_output=True)
+    return out
+
+
+@pytest.fixture
+def client(artifacts, monkeypatch):
+    monkeypatch.setenv("PULSE_ARTIFACTS_DIR", str(artifacts))
+    monkeypatch.setenv("PULSE_MODEL_POLL_S", "0.05")
+    from pulse.serving.app import app
+
+    with TestClient(app) as c:
+        yield c
+
+
+def _wait(cond, timeout=3.0):
+    end = time.time() + timeout
+    while time.time() < end:
+        if cond():
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def test_feed_flow_events_update_state(client):
+    personas = client.get("/personas").json()
+    assert personas, "training must export at least one persona"
+    sid = client.post("/session", json={}).json()["session_id"]
+    recs = client.get("/recommend", params={"session_id": sid, "k": 8}).json()
+    assert len(recs) == 8 and len({r["video_id"] for r in recs}) == 8
+    assert all({"video_id", "score", "reason", "card"} <= r.keys() for r in recs)
+
+    events = [{"session_id": sid, "video_id": r["video_id"], "type": "view", "watch_ms": 30_000,
+               "ts": 1} for r in recs[:3]]  # fmt: skip
+    assert client.post("/events", json={"events": events}).json() == {"accepted": 3}
+    # Next page must not repeat what was already served.
+    assert _wait(lambda: client.get("/metrics").json()["events_total"] == 3)
+    nxt = client.get("/recommend", params={"session_id": sid, "k": 8}).json()
+    assert not {r["video_id"] for r in recs} & {r["video_id"] for r in nxt}
+
+    persona = personas[0]["user_id"]
+    r = client.post("/session", json={"persona_user_id": persona})
+    assert r.status_code == 200 and r.json()["persona_user_id"] == persona
+
+
+def test_validation_errors(client):
+    sid = client.post("/session", json={}).json()["session_id"]
+    assert client.get("/recommend", params={"session_id": "nope"}).status_code == 404
+    assert client.post("/session", json={"persona_user_id": 10**9}).status_code == 404
+    bad_video = {"session_id": sid, "video_id": 10**6, "type": "view", "ts": 1}
+    assert client.post("/events", json={"events": [bad_video]}).status_code == 422
+    bad_type = {"session_id": sid, "video_id": 1, "type": "hack", "ts": 1}
+    assert client.post("/events", json={"events": [bad_type]}).status_code == 422
+    unknown = {"session_id": "ghost", "video_id": 1, "type": "view", "ts": 1}
+    assert client.post("/events", json={"events": [unknown]}).status_code == 404
+    too_many = [{"session_id": sid, "video_id": 1, "type": "view", "ts": 1}] * 101
+    assert client.post("/events", json={"events": too_many}).status_code == 413
+
+
+def test_hot_swap_picks_up_new_version(client, artifacts):
+    assert client.get("/healthz").json()["model_version"] == 0
+    tower = NumpyTower.load(artifacts / "tower.npz")
+    publish_version(artifacts, tower, {"reason": "test"})
+    assert _wait(lambda: client.get("/healthz").json()["model_version"] == 1)
+    m = client.get("/metrics").json()
+    assert m["model_swaps"] == 1 and m["recommend_latency_ms"].keys() == {"p50", "p95", "p99"}

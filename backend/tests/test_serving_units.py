@@ -1,0 +1,106 @@
+import asyncio
+import time
+
+import numpy as np
+from fakeredis import FakeAsyncRedis
+
+from pulse.data.features import ItemFeatures, Popularity
+from pulse.serving.rerank import diversify
+from pulse.serving.state import StateStore
+from pulse.serving.tables import Persona, ServingTables
+from pulse.stream.bus import MemoryBus
+from pulse.stream.events import Event, derive_signals
+
+
+def _event(**kw) -> Event:
+    base = {"session_id": "s1", "video_id": 0, "type": "view", "watch_ms": 0, "ts": 1}
+    return Event(**{**base, **kw})
+
+
+def test_signals_follow_prd_thresholds():
+    dur = 60_000.0
+    assert not derive_signals(_event(type="skip", watch_ms=1_000), dur).click
+    s = derive_signals(_event(type="view", watch_ms=2_000), dur)
+    assert s.click and not s.long_view and s.exposure
+    assert derive_signals(_event(type="view", watch_ms=5_000), dur).long_view
+    assert derive_signals(_event(type="view", watch_ms=3_000), 4_000.0).long_view  # >=70% of 4 s
+    assert derive_signals(_event(type="like"), dur).weight == 2.0
+    imp = derive_signals(_event(type="impression"), dur)
+    assert not imp.exposure and not imp.positive
+
+
+def test_diversify_caps_tag_per_window():
+    tags = np.array([1] * 10 + [2] * 10 + [3] * 10)
+    out = diversify(list(range(30)), tags, k=15)
+    assert len(out) == 15 and len(set(out)) == 15
+    for i in range(len(out) - 4):
+        window = tags[out[i : i + 5]]
+        assert max(np.bincount(window)) <= 2
+
+
+def test_diversify_relaxes_when_only_one_tag():
+    assert diversify([5, 6, 7], np.zeros(10, int), k=3) == [5, 6, 7]
+
+
+def _tables(n_items: int = 20) -> ServingTables:
+    tags = np.arange(n_items)[:, None] % 4 + 1
+    items = ItemFeatures(
+        tags=tags, primary_tag=tags[:, 0], duration_bucket=np.zeros(n_items, int),
+        duration_s=np.full(n_items, 30.0, np.float32), video_type=np.ones(n_items, int), n_tags=5,
+    )  # fmt: skip
+    z = np.zeros(n_items, np.float32)
+    return ServingTables(items, Popularity(z, z, z), np.ones((3, 2), int), {})
+
+
+def test_state_store_apply_and_persona_seed():
+    async def run():
+        store = StateStore(FakeAsyncRedis(decode_responses=True), history_len=4)
+        tables = _tables()
+        persona = Persona(7, "p", [1], 10, 4, 3, {"1": 3}, [(1, 1.0), (5, 2.0)])
+        await store.create_session("a", persona)
+        st = await store.get("a")
+        assert st.user_id == 7 and st.n_pos == 3 and st.tag_pos == {1: 3}
+        assert st.hist_items.tolist() == [-1, -1, 1, 5]  # oldest first, newest last
+
+        await store.create_session("b", None)
+        evs = [
+            _event(session_id="b", video_id=2, watch_ms=20_000),  # long view
+            _event(session_id="b", video_id=3, type="skip", watch_ms=200),
+            _event(session_id="b", video_id=10**6),  # out of catalog: ignored
+        ]
+        assert await store.apply(evs, tables) == 2
+        st = await store.get("b")
+        assert st.user_id is None and st.n_events == 2 and st.n_clicks == 1 and st.n_pos == 1
+        assert st.hist_items[-1] == 2 and st.hist_weights[-1] == 2.0
+        assert {2, 3} <= st.seen and st.version == 2
+        assert st.counters(np.array([3, 1])).shape == (2, 4)
+        assert await store.r.ttl("s:b:hist") > 0
+        assert await store.get("missing") is None
+
+    asyncio.run(run())
+
+
+def test_memory_bus_fans_out_to_every_group():
+    async def run():
+        bus = MemoryBus()
+        subs = {g: bus.subscribe(g) for g in ("state", "trainer")}
+        # Register both groups before publishing (subscribe registers on first iteration).
+        firsts = {g: asyncio.ensure_future(anext(s)) for g, s in subs.items()}
+        await asyncio.sleep(0)
+        await bus.publish([_event()])
+        got = {g: await asyncio.wait_for(f, 1) for g, f in firsts.items()}
+        assert all(len(v) == 1 for v in got.values())
+
+    asyncio.run(run())
+
+
+def test_rate_counter_window():
+    from pulse.metrics.stats import LatencyTracker, RateCounter
+
+    rc = RateCounter(window_s=10)
+    rc.add(50)
+    assert rc.rate() == 5.0 and rc.total == 50
+    lt = LatencyTracker()
+    for ms in range(1, 101):
+        lt.observe(float(ms))
+    assert lt.percentiles()["p95"] >= 95 and time.time() > 0

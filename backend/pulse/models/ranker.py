@@ -4,6 +4,7 @@ Features are built point-in-time: user history counters and the two-tower score 
 events strictly before each row's timestamp.
 """
 
+import json
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -46,33 +47,52 @@ class RankContext:
     history_len: int
 
 
+def assemble_features(
+    items: ItemFeatures,
+    pop_num: np.ndarray,
+    user_cats: np.ndarray,  # [N, n_user_cols]
+    item_ids: np.ndarray,  # [N]
+    counters: np.ndarray,  # [N, 4] as HistoryIndex.counters
+    tower_score: np.ndarray,  # [N]
+    hours: np.ndarray,  # [N]
+) -> np.ndarray:
+    """The one place feature columns are laid out. Offline (HistoryIndex) and online (Redis
+    state) callers both go through here, so training and serving features cannot drift."""
+    return np.column_stack(
+        [
+            user_cats,
+            items.primary_tag[item_ids],
+            items.duration_bucket[item_ids],
+            items.duration_s[item_ids],
+            items.video_type[item_ids],
+            pop_num[item_ids],
+            counters,
+            tower_score,
+            hours,
+        ]
+    ).astype(np.float32)
+
+
 def build_features(
     ctx: RankContext, users: np.ndarray, items: np.ndarray, times: np.ndarray, hours: np.ndarray
 ) -> np.ndarray:
-    """[N, len(FEATURES)] float32, computed in chunks to bound memory."""
-    item_vecs = ctx.tower.item_vecs
+    """[N, len(FEATURES)] float32 for logged rows, point-in-time, in chunks to bound memory."""
     pop_num = ctx.pop.numeric()
     out = []
     for s in range(0, len(users), CHUNK):
         u, i, t = users[s : s + CHUNK], items[s : s + CHUNK], times[s : s + CHUNK]
-        tags = ctx.items.primary_tag[i]
         hist, hist_w = ctx.history.recent(u, t, ctx.history_len)
         uvec = ctx.tower.encode_users(u, ctx.users.cats[u], hist, hist_w)
-        tower_score = (uvec * item_vecs[i]).sum(1)
         out.append(
-            np.column_stack(
-                [
-                    ctx.users.cats[u],
-                    tags,
-                    ctx.items.duration_bucket[i],
-                    ctx.items.duration_s[i],
-                    ctx.items.video_type[i],
-                    pop_num[i],
-                    ctx.history.counters(u, t, tags),
-                    tower_score,
-                    hours[s : s + CHUNK],
-                ]
-            ).astype(np.float32)
+            assemble_features(
+                ctx.items,
+                pop_num,
+                ctx.users.cats[u],
+                i,
+                ctx.history.counters(u, t, ctx.items.primary_tag[i]),
+                (uvec * ctx.tower.item_vecs[i]).sum(1),
+                hours[s : s + CHUNK],
+            )
         )
     return np.concatenate(out) if out else np.zeros((0, len(FEATURES)), np.float32)
 
@@ -130,8 +150,10 @@ def fit_lambdarank(
     )  # fmt: skip
 
 
-RANK_MODES = ("blend", "lambdarank", "tower")
+RANK_MODES = ("blend", "lambdarank", "tower", "tower_affinity")
 TOWER_COL = FEATURES.index("tower_score")
+TAG_SHARE_COL = FEATURES.index("user_tag_share")
+AFFINITY_GRID = (0.02, 0.05, 0.1, 0.2, 0.4)
 
 
 @dataclass
@@ -140,7 +162,8 @@ class Ranker:
     long_view: lgb.Booster
     lambdarank: lgb.Booster
     blend_click: float
-    mode: str = "blend"  # which score orders the feed; chosen on validation data in train.py
+    mode: str = "blend"  # which score orders the feed; chosen on held-out data in train.py
+    affinity_weight: float = 0.1  # lambda in tower_affinity = tower + lambda * user_tag_share
 
     def predict(self, x: np.ndarray) -> dict[str, np.ndarray]:
         """Calibrated-ish probabilities plus both candidate ranking scores and the active one."""
@@ -151,6 +174,8 @@ class Ranker:
             "blend": self.blend_click * pc + (1 - self.blend_click) * plv,
             "lambdarank": self.lambdarank.predict(x),
             "tower": x[:, TOWER_COL],
+            # Real-time session signal: share of the user's positives on this item's tag.
+            "tower_affinity": x[:, TOWER_COL] + self.affinity_weight * x[:, TAG_SHARE_COL],
         }
         out["score"] = out[self.mode]
         return out
@@ -159,14 +184,17 @@ class Ranker:
         self.click.save_model(str(directory / "ranker_click.txt"))
         self.long_view.save_model(str(directory / "ranker_long_view.txt"))
         self.lambdarank.save_model(str(directory / "ranker_lambdarank.txt"))
-        (directory / "ranker_mode.txt").write_text(self.mode)
+        mode = {"mode": self.mode, "affinity_weight": self.affinity_weight}
+        (directory / "ranker_mode.json").write_text(json.dumps(mode))
 
     @classmethod
     def load(cls, directory: Path, blend_click: float) -> "Ranker":
+        mode = json.loads((directory / "ranker_mode.json").read_text())
         return cls(
             lgb.Booster(model_file=str(directory / "ranker_click.txt")),
             lgb.Booster(model_file=str(directory / "ranker_long_view.txt")),
             lgb.Booster(model_file=str(directory / "ranker_lambdarank.txt")),
             blend_click,
-            (directory / "ranker_mode.txt").read_text().strip(),
+            mode["mode"],
+            mode["affinity_weight"],
         )

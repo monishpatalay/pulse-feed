@@ -109,6 +109,10 @@ def eval_ranking(cfg: Settings, prep: Prepared, model: NumpyTower, ranker: Ranke
             "rank": pop.click_rate[items], "probabilities": True,
         },
         "two_tower": {"click": tower, "long_view": tower, "rank": tower, "probabilities": False},
+        f"tower_affinity (λ={ranker.affinity_weight})": {
+            "click": p["tower_affinity"], "long_view": p["tower_affinity"],
+            "rank": p["tower_affinity"], "probabilities": False,
+        },
         "lgbm_binary_blend": {
             "click": p["p_click"], "long_view": p["p_long_view"], "rank": p["blend"],
             "probabilities": True,
@@ -121,7 +125,8 @@ def eval_ranking(cfg: Settings, prep: Prepared, model: NumpyTower, ranker: Ranke
     return {
         "split": "random-exposure log (unbiased), users with user_id % 10 != 0",
         "n_rows": int(len(test)),
-        "serving_ranker": ranker.mode,
+        "serving_ranker": ranker.mode
+        + (f" (λ={ranker.affinity_weight})" if ranker.mode == "tower_affinity" else ""),
         "selection": "chosen by NDCG@10 on the held-out 10% of random-log users, disjoint from "
         "these rows",
         "base_rate": {"click": float(y_click.mean()), "long_view": float(y_lv.mean())},
