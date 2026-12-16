@@ -9,6 +9,7 @@ Keys (all expire after `ttl_s` of inactivity):
   s:{sid}:v     int   bumps on every applied event (cache key)
   s:{sid}:posv  set   item ids already counted as positive (a like + full watch count once)
   s:{sid}:wv    set   item ids that are positive from watching (an unlike leaves them counted)
+  s:{sid}:lv    set   item ids watched past the long-view mark (the "watched fully" reason)
 
 PULSE_REDIS_URL=memory:// uses fakeredis in-process (hosted demo); redis://... uses real Redis.
 """
@@ -48,6 +49,19 @@ class UserState:
     n_pos: int
     tag_pos: dict[int, int]
     tag_skip: dict[int, int]  # quick skips (< 1.5 s) per primary tag
+    session_pos: frozenset[int] = frozenset()  # positives from this session's own events
+    long_viewed: frozenset[int] = frozenset()  # of those, watched past the long-view mark
+
+    def fully_watched(self) -> np.ndarray:
+        """[L] bool: history items the user watched fully. A like has the same history weight
+        as a long view, so this session's items count only if really long-viewed; persona
+        history (seeded from the dataset) goes by its weight."""
+        own = np.isin(self.hist_items, list(self.session_pos))
+        return np.where(
+            own,
+            np.isin(self.hist_items, list(self.long_viewed)),
+            self.hist_weights >= LONG_VIEW_WEIGHT,
+        )
 
     def counters(self, tags: np.ndarray) -> np.ndarray:
         """Same 4 columns as HistoryIndex.counters, for N candidate items with primary `tags`."""
@@ -100,7 +114,7 @@ class StateStore:
         return bool(await self.r.exists(self._k(sid, "meta")))
 
     def _touch(self, p, sid: str) -> None:
-        for part in ("meta", "hist", "seen", "cnt", "v", "posv", "wv"):
+        for part in ("meta", "hist", "seen", "cnt", "v", "posv", "wv", "lv"):
             p.expire(self._k(sid, part), self.ttl_s)
 
     async def mark_seen(self, sid: str, items: list[int]) -> None:
@@ -109,6 +123,8 @@ class StateStore:
         p = self.r.pipeline(transaction=False)
         p.lpush(self._k(sid, "seen"), *items)
         p.ltrim(self._k(sid, "seen"), 0, SEEN_LEN - 1)
+        p.incr(self._k(sid, "v"))  # a cached ranking still holds the cards just marked seen
+        self._touch(p, sid)
         await p.execute()
 
     async def apply(self, events: list[Event], tables: ServingTables) -> int:
@@ -173,6 +189,8 @@ class StateStore:
                 p.hincrby(self._k(sid, "cnt"), "clicks", 1)
             if s.positive and not s.like:  # watched: an unlike can't take this positive back
                 p.sadd(self._k(sid, "wv"), e.video_id)
+            if s.long_view:
+                p.sadd(self._k(sid, "lv"), e.video_id)
             if s.positive and first[i]:
                 tag = int(tables.items.primary_tag[e.video_id])
                 p.lpush(self._k(sid, "hist"), f"{e.video_id}:{s.weight}")
@@ -193,7 +211,9 @@ class StateStore:
         p.lrange(self._k(sid, "seen"), 0, SEEN_LEN - 1)
         p.hgetall(self._k(sid, "cnt"))
         p.get(self._k(sid, "v"))
-        meta, hist, seen, cnt, version = await p.execute()
+        p.smembers(self._k(sid, "posv"))
+        p.smembers(self._k(sid, "lv"))
+        meta, hist, seen, cnt, version, posv, lv = await p.execute()
         if not meta:
             return None
         items = np.full(self.history_len, -1, dtype=np.int64)
@@ -215,4 +235,6 @@ class StateStore:
             n_pos=int(cnt.get("pos", 0)),
             tag_pos={int(k[1:]): int(v) for k, v in cnt.items() if k.startswith("t")},
             tag_skip={int(k[1:]): int(v) for k, v in cnt.items() if k.startswith("k")},
+            session_pos=frozenset(int(x) for x in posv),
+            long_viewed=frozenset(int(x) for x in lv),
         )

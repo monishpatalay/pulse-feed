@@ -2,8 +2,6 @@
 
 import numpy as np
 
-from pulse.data.history import LONG_VIEW_WEIGHT
-
 SIM_QUANTILE = 0.98  # "similar" = cosine above the 98th percentile of random item pairs
 POPULAR_QUANTILE = 0.95
 
@@ -22,14 +20,14 @@ def explain(
     cand: np.ndarray,
     item_vecs: np.ndarray,
     hist_items: np.ndarray,
-    hist_weights: np.ndarray,
+    hist_full: np.ndarray,
     primary_tag: np.ndarray,
     tag_pos: dict[int, int],
     impressions: np.ndarray,
     sim_threshold: float,
 ) -> list[str]:
     valid = hist_items >= 0
-    h_items, h_full = hist_items[valid], hist_weights[valid] >= LONG_VIEW_WEIGHT
+    h_items, h_full = hist_items[valid], hist_full[valid]
     sims = item_vecs[cand] @ item_vecs[h_items].T if len(h_items) else np.zeros((len(cand), 0))
     close = sims > sim_threshold
     popular_cut = np.quantile(impressions, POPULAR_QUANTILE)

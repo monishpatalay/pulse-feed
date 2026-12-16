@@ -49,12 +49,34 @@ export type Metrics = {
   uptime_s: number;
 };
 
-async function call<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`, {
-    ...init,
-    headers: { "Content-Type": "application/json", ...init?.headers },
-  });
-  if (!res.ok) throw new Error(`${init?.method ?? "GET"} ${path} -> ${res.status}`);
+/** A failed API call; `status` is null when no response came back (network or timeout). */
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number | null,
+  ) {
+    super(message);
+  }
+}
+
+// In-session calls give up after this, so a hung request can't block swiping forever. Session
+// creation has none: a sleeping hosted API can take longer than this to wake up.
+const REQUEST_TIMEOUT_MS = 10_000;
+
+async function call<T>(path: string, init?: RequestInit, timeoutMs?: number): Promise<T> {
+  const what = `${init?.method ?? "GET"} ${path.split("?")[0]}`;
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}${path}`, {
+      ...init,
+      headers: { "Content-Type": "application/json", ...init?.headers },
+      signal: timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined,
+    });
+  } catch (e) {
+    const timedOut = e instanceof DOMException && e.name === "TimeoutError";
+    throw new ApiError(`${what} -> ${timedOut ? "timeout" : "network error"}`, null);
+  }
+  if (!res.ok) throw new ApiError(`${what} -> ${res.status}`, res.status);
   return res.json() as Promise<T>;
 }
 
@@ -68,9 +90,17 @@ export const api = {
   // mark_seen=false: the server learns what was shown from our events, so re-ranking several
   // times per card does not use up small topics.
   recommend: (sid: string, k = 10) =>
-    call<Card[]>(`/recommend?session_id=${encodeURIComponent(sid)}&k=${k}&mark_seen=false`),
+    call<Card[]>(
+      `/recommend?session_id=${encodeURIComponent(sid)}&k=${k}&mark_seen=false`,
+      undefined,
+      REQUEST_TIMEOUT_MS,
+    ),
   events: (events: FeedEvent[]) =>
-    call<{ accepted: number }>("/events", { method: "POST", body: JSON.stringify({ events }) }),
+    call<{ accepted: number }>(
+      "/events",
+      { method: "POST", body: JSON.stringify({ events }) },
+      REQUEST_TIMEOUT_MS,
+    ),
   metrics: () => call<Metrics>("/metrics"),
 };
 

@@ -1,46 +1,10 @@
 """API integration test on models trained from the fixture (memory bus + fakeredis)."""
 
-import os
-import subprocess
-import sys
-import time
-from pathlib import Path
-
-import pytest
+from conftest import wait_for
 from fastapi.testclient import TestClient
 
 from pulse.models.tower_np import NumpyTower
 from pulse.online.versions import publish_version
-
-FIXTURE = Path(__file__).parent / "fixtures" / "kuairand"
-
-
-@pytest.fixture(scope="module")
-def artifacts(tmp_path_factory) -> Path:
-    out = tmp_path_factory.mktemp("artifacts")
-    env = {**os.environ, "PULSE_RAW_DIR": str(FIXTURE), "PULSE_ARTIFACTS_DIR": str(out),
-           "PULSE_EPOCHS": "2", "PULSE_BATCH_SIZE": "256"}  # fmt: skip
-    subprocess.run([sys.executable, "-m", "pulse.train"], env=env, check=True, capture_output=True)
-    return out
-
-
-@pytest.fixture
-def client(artifacts, monkeypatch):
-    monkeypatch.setenv("PULSE_ARTIFACTS_DIR", str(artifacts))
-    monkeypatch.setenv("PULSE_MODEL_POLL_S", "0.05")
-    from pulse.serving.app import app
-
-    with TestClient(app) as c:
-        yield c
-
-
-def _wait(cond, timeout=3.0):
-    end = time.time() + timeout
-    while time.time() < end:
-        if cond():
-            return True
-        time.sleep(0.05)
-    return False
 
 
 def test_feed_flow_events_update_state(client):
@@ -55,7 +19,7 @@ def test_feed_flow_events_update_state(client):
                "ts": 1} for r in recs[:3]]  # fmt: skip
     assert client.post("/events", json={"events": events}).json() == {"accepted": 3}
     # Next page must not repeat what was already served.
-    assert _wait(lambda: client.get("/metrics").json()["events_total"] == 3)
+    assert wait_for(lambda: client.get("/metrics").json()["events_total"] == 3)
     nxt = client.get("/recommend", params={"session_id": sid, "k": 8}).json()
     assert not {r["video_id"] for r in recs} & {r["video_id"] for r in nxt}
 
@@ -82,7 +46,7 @@ def test_hot_swap_picks_up_new_version(client, artifacts):
     assert client.get("/healthz").json()["model_version"] == 0
     tower = NumpyTower.load(artifacts / "tower.npz")
     publish_version(artifacts, tower, {"reason": "test"})
-    assert _wait(lambda: client.get("/healthz").json()["model_version"] == 1)
+    assert wait_for(lambda: client.get("/healthz").json()["model_version"] == 1)
     m = client.get("/metrics").json()
     assert m["model_swaps"] == 1 and m["recommend_latency_ms"].keys() == {"p50", "p95", "p99"}
 
@@ -101,7 +65,7 @@ def test_in_process_online_trainer_publishes_versions(artifacts, monkeypatch):
         events = [{"session_id": sid, "video_id": r["video_id"], "type": "view",
                    "watch_ms": 30_000, "ts": 1} for r in recs]  # fmt: skip
         c.post("/events", json={"events": events})
-        assert _wait(lambda: c.get("/healthz").json()["model_version"] > start, timeout=10)
+        assert wait_for(lambda: c.get("/healthz").json()["model_version"] > start, timeout=10)
         trainer = c.get("/metrics").json()["trainer"]
         assert trainer["n_examples"] >= 1 and trainer["touched_items"] >= 1
 
@@ -131,7 +95,7 @@ def test_liked_tag_is_served_even_when_retrieval_misses_it(artifacts, monkeypatc
             {"session_id": sid, "video_id": vid, "type": "view", "watch_ms": 30_000, "ts": 1},
         ]
         assert c.post("/events", json={"events": like}).status_code == 202
-        assert _wait(lambda: c.get("/metrics").json()["events_total"] >= 2)
+        assert wait_for(lambda: c.get("/metrics").json()["events_total"] >= 2)
         nxt = c.get("/recommend", params={"session_id": sid, "k": 3}).json()
         assert far[0] in {r["card"]["primary_tag"] for r in nxt}
 
@@ -154,7 +118,7 @@ def test_recommend_without_mark_seen_keeps_unshown_cards(client):
         sid = client.post("/session", json={}).json()["session_id"]
         first = page(sid, mark_seen=mark)
         show(sid, first[0])  # card 0 was shown; cards 1-4 were only fetched
-        assert _wait(lambda f=first, s=sid, m=mark: f[0] not in page(s, mark_seen=m))
+        assert wait_for(lambda f=first, s=sid, m=mark: f[0] not in page(s, mark_seen=m))
         nxt = page(sid, mark_seen=mark)
         assert bool(set(first[1:]) & set(nxt)) == expect_overlap
 

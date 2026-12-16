@@ -86,7 +86,7 @@ class Recommender:
         picked = diversify(order.tolist(), t.items.primary_tag[cand], k)
         items = cand[picked]
         reasons = explain(
-            items, tower.item_vecs, state.hist_items, state.hist_weights, t.items.primary_tag,
+            items, tower.item_vecs, state.hist_items, state.fully_watched(), t.items.primary_tag,
             state.tag_pos, t.pop.impressions, self._sim_threshold(model),
         )  # fmt: skip
         return [

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, type Card, type FeedEvent, type Persona } from "@/lib/api";
+import { api, ApiError, type Card, type FeedEvent, type Persona } from "@/lib/api";
 import { longViewAt, signalFor, type Signal } from "./signals";
 
 const REFILL_BELOW = 4;
@@ -9,6 +9,10 @@ const LOG_LEN = 8;
 const METRICS_POLL_MS = 5000;
 const WHY_REOPEN_GUARD_MS = 400;
 const BACK_LEN = 50; // cards you can swipe back through
+const EMPTY_RETRY_MS = 2000; // nothing to show yet: ask again this often
+
+/** The server forgot the session (idle past its TTL, or restarted). */
+const isGone = (e: unknown) => e instanceof ApiError && e.status === 404;
 
 export type LogEntry = { id: number; video: number; tag: number; signal: Signal; ms: number };
 export type Control = "next" | "like" | "why";
@@ -24,7 +28,11 @@ export function useFeed() {
   const [showWhy, setShowWhy] = useState(false);
   const [log, setLog] = useState<LogEntry[]>([]);
   const [modelVersion, setModelVersion] = useState<number | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  // Separate, so a successful re-rank can't hide that your swipes aren't being recorded.
+  const [eventError, setEventError] = useState<string | null>(null);
+  const [rankError, setRankError] = useState<string | null>(null);
+  const error = eventError ?? rankError;
+  const [retry, setRetry] = useState(0);
   const [pressed, setPressed] = useState<{ control: Control; at: number } | null>(null);
   const [likeBurst, setLikeBurst] = useState(0);
   const [direction, setDirection] = useState<1 | -1>(1); // 1 = moved to the next card
@@ -38,6 +46,8 @@ export function useFeed() {
   const latestReq = useRef(0);
   // The session the feed on screen belongs to: rankings for any other one arrive late and are dropped.
   const sidRef = useRef<string | null>(null);
+  const personaRef = useRef<number | null>(null);
+  const renewing = useRef<Promise<string> | null>(null);
   // Swipe back: cards behind you, and how many cards at the head of the queue a re-rank must keep
   // (the one on screen plus any you went back past).
   const behind = useRef<Card[]>([]);
@@ -50,7 +60,7 @@ export function useFeed() {
     setLog((l) => [{ ...e, id: performance.now() }, ...l].slice(0, LOG_LEN));
 
   useEffect(() => {
-    api.personas().then(setPersonas, (e: Error) => setError(e.message));
+    api.personas().then(setPersonas, (e: Error) => setRankError(e.message));
   }, []);
 
   // A new session per persona: the server seeds its history from that real KuaiRand user.
@@ -62,6 +72,7 @@ export function useFeed() {
         const recs = await api.recommend(session_id, 10);
         if (cancelled) return;
         sidRef.current = session_id;
+        personaRef.current = persona;
         setSid(session_id);
         setQueue(recs);
         setLog([]);
@@ -73,9 +84,10 @@ export function useFeed() {
         pinned.current = 1;
         revisited.current = new Set();
         shownAt.current = performance.now();
-        setError(null);
+        setEventError(null);
+        setRankError(null);
       } catch (e) {
-        if (!cancelled) setError((e as Error).message);
+        if (!cancelled) setRankError((e as Error).message);
       }
     })();
     return () => {
@@ -94,34 +106,71 @@ export function useFeed() {
     return () => clearInterval(id);
   }, []);
 
-  const send = useCallback(async (events: FeedEvent[]) => {
-    try {
-      await api.events(events);
-      setError(null);
-    } catch (e) {
-      setError((e as Error).message);
-    }
+  // An expired session is replaced by a new one for the same viewer, once, however many
+  // requests notice at the same time. The new session starts without the old one's history.
+  const renew = useCallback((expired: string) => {
+    renewing.current ??= api
+      .session(personaRef.current)
+      .then(({ session_id }) => {
+        if (sidRef.current === expired) {
+          sidRef.current = session_id;
+          setSid(session_id);
+        }
+        return sidRef.current!;
+      })
+      .finally(() => {
+        renewing.current = null;
+      });
+    return renewing.current;
   }, []);
+
+  const send = useCallback(
+    async (events: FeedEvent[]) => {
+      try {
+        await api.events(events).catch(async (e) => {
+          if (!isGone(e)) throw e;
+          const s = await renew(events[0].session_id);
+          return api.events(events.map((ev) => ({ ...ev, session_id: s })));
+        });
+        setEventError(null);
+      } catch (e) {
+        setEventError((e as Error).message);
+      }
+    },
+    [renew],
+  );
+
+  /** A ranking for the current session, and the session that served it. */
+  const rank = useCallback(async (): Promise<[Card[], string]> => {
+    const session = sidRef.current!;
+    try {
+      return [await api.recommend(session, 10), session];
+    } catch (e) {
+      if (!isGone(e)) throw e;
+      const s = await renew(session);
+      return [await api.recommend(s, 10), s];
+    }
+  }, [renew]);
 
   // Re-rank everything after the card on screen. Called on a like and at the long-view mark, so
   // the card you swipe to already reflects what you just did (not one card later).
-  const refreshTail = useCallback(async (session: string) => {
+  const refreshTail = useCallback(async () => {
     const req = ++latestReq.current;
     try {
-      const recs = await api.recommend(session, 10);
+      const [recs, from] = await rank();
       // An older ranking, or one for a previous persona's session, must not overwrite a newer one.
-      if (req !== latestReq.current || session !== sidRef.current) return;
+      if (req !== latestReq.current || from !== sidRef.current) return;
       setQueue((q) => {
         const keep = q.slice(0, pinned.current);
         const skip = new Set([...shown.current, ...keep.map((c) => c.video_id)]);
         return [...keep, ...recs.filter((c) => !skip.has(c.video_id))];
       });
       setFreshIds(new Set(recs.map((c) => c.video_id)));
-      setError(null);
+      setRankError(null);
     } catch (e) {
-      setError((e as Error).message);
+      setRankError((e as Error).message);
     }
-  }, []);
+  }, [rank]);
 
   // Watching past the long-view mark is a positive: report it then, not at the swipe.
   useEffect(() => {
@@ -136,7 +185,7 @@ export function useFeed() {
         watch_ms: Math.round(at),
         ts: Date.now(),
       };
-      void send([ev]).then(() => refreshTail(sid));
+      void send([ev]).then(refreshTail);
     }, at);
     return () => clearTimeout(id);
   }, [sid, current, send, refreshTail]);
@@ -174,7 +223,7 @@ export function useFeed() {
       ]);
     }
     try {
-      await refreshTail(sid);
+      await refreshTail();
     } finally {
       busy.current = false;
     }
@@ -205,7 +254,7 @@ export function useFeed() {
     setLiked((s) => new Set(s).add(current.video_id));
     remember({ video: current.video_id, tag: current.card.primary_tag, signal: "like", ms: 0 });
     void send([{ session_id: sid, video_id: current.video_id, type: "like", ts: Date.now() }]).then(
-      () => refreshTail(sid),
+      refreshTail,
     );
   }, [sid, current, liked, send, refreshTail]);
 
@@ -221,8 +270,8 @@ export function useFeed() {
       return n;
     });
     setLog((l) => l.filter((e) => !(e.video === id && e.signal === "like")));
-    void send([{ session_id: sid, video_id: id, type: "unlike", ts: Date.now() }]).then(() =>
-      refreshTail(sid),
+    void send([{ session_id: sid, video_id: id, type: "unlike", ts: Date.now() }]).then(
+      refreshTail,
     );
   }, [sid, current, liked, like, send, refreshTail]);
 
@@ -257,20 +306,33 @@ export function useFeed() {
     return () => window.removeEventListener("keydown", onKey);
   }, [next, prev, toggleLike, toggleWhy, closeWhy]);
 
+  // Top up a short queue. An empty one keeps asking (every EMPTY_RETRY_MS) until a ranking has
+  // something new: a first ranking can come back empty, or hold only cards already shown.
+  // ponytail: fixed interval, no backoff; one small request every 2 s while nothing is showing.
   useEffect(() => {
-    if (!sid || queue.length === 0 || queue.length >= REFILL_BELOW || busy.current) return;
-    api.recommend(sid, 10).then(
-      (recs) =>
-        sid === sidRef.current &&
-        setQueue((q) => [
-          ...q,
-          ...recs.filter(
-            (c) => !shown.current.has(c.video_id) && !q.some((x) => x.video_id === c.video_id),
-          ),
-        ]),
-      (e: Error) => setError(e.message),
+    if (!sid || queue.length >= REFILL_BELOW || busy.current) return;
+    const empty = queue.length === 0;
+    const id = setTimeout(
+      () =>
+        rank().then(
+          ([recs, from]) => {
+            if (from !== sidRef.current) return;
+            const fresh = recs.filter((c) => !shown.current.has(c.video_id));
+            setQueue((q) => [
+              ...q,
+              ...fresh.filter((c) => !q.some((x) => x.video_id === c.video_id)),
+            ]);
+            if (empty && fresh.length === 0) setRetry((n) => n + 1);
+          },
+          (e: Error) => {
+            setRankError(e.message);
+            if (empty) setRetry((n) => n + 1);
+          },
+        ),
+      empty && retry > 0 ? EMPTY_RETRY_MS : 0,
     );
-  }, [sid, queue.length]);
+    return () => clearTimeout(id);
+  }, [sid, queue.length, retry, rank]);
 
   return {
     personas,

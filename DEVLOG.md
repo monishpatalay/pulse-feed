@@ -406,3 +406,24 @@ Test-harness lessons (not app bugs):
   bunched up and one flick counted as up to 3 (15 cards for 12 flicks). `gestures.spec.ts` runs
   alone in its own project, after the others.
 - WHL-04 (60 flicks) uses a mocked large feed: the fixture has only 40 videos.
+
+## E2E test plan, phase 3: the verified bugs, each with a test that failed first
+
+| Bug | Failing test before the fix | Fix |
+|---|---|---|
+| BUG-01 default paging repeated the cached page | `test_bug01_…` (second page == first) | `mark_seen` bumps the state version |
+| BUG-10 paging alone left `seen` without expiry | `test_bug10_…` (TTL −1) | `mark_seen` refreshes every key's TTL |
+| BUG-07 a like was explained as "watched fully" | `test_bug07_…` (all reasons said it) | the session records real long views (`lv`); only those, or persona history weight, count as full watches |
+| BUG-03 empty first ranking loaded forever | ERR-11 | an empty queue re-asks every 2 s until a ranking has something new |
+| BUG-05 a hung request blocked swiping forever | ERR-13 | `/recommend` and `/events` time out after 10 s (session creation does not: a sleeping hosted API can take longer to wake) |
+| BUG-06 an expired session left the feed broken | ERR-14 | a 404 creates a new session for the same viewer once, then resends |
+| BUG-04 (was "suspected") a successful re-rank hid a failed event | RATE-09 (the 429 banner vanished) | event and ranking errors are tracked apart |
+
+The BUG-07 test first passed for the wrong reason: the fixture model rates almost nothing as
+similar, so no reason mentioned history at all. It now forces similarity, and has a positive
+control (a real long view does earn "watched fully").
+
+Paging with `mark_seen=true` now renews the session's TTL, so the expiry test idles past the TTL
+instead of polling `/recommend` (which kept the session alive).
+
+Backend 68 tests (was 46); browser 42 (was 1). The fixture API fixtures moved to `conftest.py`.
