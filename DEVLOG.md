@@ -365,3 +365,19 @@ in 3 targeted runs or 2 full runs. Running the suites twice within a minute trip
 - My first wheel checks "passed" without the page receiving a single wheel event: the dev server
   reloads the page right after first paint, wiping the test's listeners. The tests now wait 2 s,
   and the "one card" checks were confirmed to fail when nothing moves.
+
+## Rapid skipping got stuck (regression from the wheel fix)
+
+Reported: skip, skip, skip with the cursor, and after a while scrolling stops moving cards.
+Cause: the previous fix ended a wheel gesture only after 250 ms without wheel events. Flicking
+again and again (or spinning a mouse wheel) never leaves such a gap, so everything after the first
+card counted as one long gesture. Measured with a scratch script: 12 rapid trackpad flicks
+moved 1 card, and 12 mouse-wheel notches 120 ms apart moved 1.
+
+Fix: after a card moves, the next one may move once 300 ms have passed and an event is a *new*
+flick. Momentum only decays, so a delta that rises (or a repeated 100 px mouse-wheel notch) marks a
+new flick; small tails (< 20 px) never count. After the fix: 12 rapid flicks move 12 cards, and
+60 in one session move 60 (no 429s, no empty queue). A spun mouse wheel moves at most one card per
+300 ms (6 in 1.4 s). One flick with its momentum still moves exactly one card (wheel check 11/11).
+Feed 38/38 and reels 28/28 pass. The deltas are synthetic (shaped like trackpad momentum), not
+recorded from a real trackpad.

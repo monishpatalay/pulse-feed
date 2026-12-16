@@ -9,10 +9,15 @@ import type { FeedState } from "./useFeed";
 
 const SWIPE_PX = 70;
 const SWIPE_VELOCITY = 450;
-// One wheel/trackpad gesture = one card. A gesture ends after this much quiet (trackpad momentum
-// keeps sending events for ~1 s, which a fixed cooldown counted as a second swipe).
-const WHEEL_GESTURE_GAP_MS = 250;
+// Wheel / trackpad: one flick = one card, and flick after flick = card after card.
+// After a card moves, trackpad momentum keeps sending ever-smaller deltas for ~1 s; those must
+// not move another card. A new flick (or a mouse-wheel notch) is at least as strong as the event
+// before it, so that is what may move the next card, once WHEEL_REPEAT_MS has passed.
+const WHEEL_GESTURE_GAP_MS = 250; // this much quiet always starts a fresh gesture
 const WHEEL_TRIGGER_PX = 40;
+const WHEEL_REPEAT_MS = 300;
+const WHEEL_NEW_FLICK_MIN_PX = 20; // momentum tails are smaller than this
+const WHEEL_NOTCH_PX = 100; // mouse-wheel notches repeat the same delta exactly
 const SPRING = { type: "spring", stiffness: 240, damping: 30 } as const;
 // Cards enter from the side you swiped toward and leave by the other (custom = feed.direction).
 const CARD = {
@@ -58,7 +63,7 @@ function RailButton({
 export function Screen({ feed }: { feed: FeedState }) {
   const { current, personas, persona, setPersona, liked, showWhy, likeBurst, error } = feed;
   const throttled = error?.endsWith("-> 429");
-  const wheel = useRef({ last: 0, sum: 0, fired: false });
+  const wheel = useRef({ last: 0, sum: 0, fired: false, firedAt: 0, prevAbs: 0 });
   const root = useRef<HTMLDivElement>(null);
 
   // A swipe on the feed must never scroll or bounce the page (iOS Safari still rubber-bands with
@@ -86,14 +91,22 @@ export function Screen({ feed }: { feed: FeedState }) {
       e.preventDefault();
       const w = wheel.current;
       const now = performance.now();
-      if (now - w.last > WHEEL_GESTURE_GAP_MS) {
+      const abs = Math.abs(e.deltaY);
+      const newFlick =
+        w.fired &&
+        now - w.firedAt > WHEEL_REPEAT_MS &&
+        abs >= WHEEL_NEW_FLICK_MIN_PX &&
+        (abs > w.prevAbs || (abs >= WHEEL_NOTCH_PX && abs === w.prevAbs));
+      if (now - w.last > WHEEL_GESTURE_GAP_MS || newFlick) {
         w.sum = 0;
         w.fired = false;
       }
       w.last = now;
+      w.prevAbs = abs;
       w.sum += e.deltaY;
       if (w.fired || Math.abs(w.sum) < WHEEL_TRIGGER_PX) return;
       w.fired = true;
+      w.firedAt = now;
       if (w.sum > 0) void next();
       else prev();
     };
