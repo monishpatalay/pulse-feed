@@ -341,3 +341,27 @@ rubber-band fix is untested on a device.
 One pages run failed with a 3 px sideways overflow on /dashboard at 320 px. It did not reproduce
 in 3 targeted runs or 2 full runs. Running the suites twice within a minute trips the
 20-sessions-per-minute limit (429s). That is expected; CI will run with the limits off.
+
+## Page bounce on iPhone; a dashboard crash found on the way
+
+- **Bounce:** the feed's scroll handler was React's `onWheel`, which is passive. It could not cancel
+  the browser's own scroll, so the page behind the feed scrolled or rubber-banded. Now:
+  - the feed adds a non-passive `wheel` listener that cancels the default;
+  - `html.feed-lock` sets `overflow: hidden; overscroll-behavior: none` on html and body while the
+    feed is mounted (other pages still scroll: checked on /results);
+  - one wheel or trackpad gesture moves exactly one card, momentum included (a gesture ends
+    after 250 ms of quiet; this replaces the fixed 650 ms cooldown).
+- Scratch test (CDP wheel input, phone and desktop sizes, 11/11): the lock is applied, one flick
+  moves one card, the page never scrolls, and /results still scrolls. Against the old code, the
+  lock checks fail. Only Chromium is checked, not a real iPhone.
+- **Dashboard crash:** the metrics stream sent `"loss": NaN` whenever an online update had fewer
+  than 2 examples to train on. `JSON.parse` rejects NaN, so the dashboard showed "This page
+  couldn't load". It appeared with `npm run dev` because that ran without replay traffic, so the
+  trainer saw tiny batches. Fixes:
+  - an untrained update now reports `loss: null` (test added);
+  - the stream serializes with `allow_nan=False`;
+  - the dashboard skips a bad tick instead of crashing.
+  `npm run dev` now also replays background traffic at 120×, as the hosted demo does.
+- My first wheel checks "passed" without the page receiving a single wheel event: the dev server
+  reloads the page right after first paint, wiping the test's listeners. The tests now wait 2 s,
+  and the "one card" checks were confirmed to fail when nothing moves.

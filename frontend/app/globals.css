@@ -33,6 +33,13 @@ html {
   background: var(--paper);
 }
 
+/* feed page (set by the feed while mounted): nothing behind the cards scrolls or bounces */
+html.feed-lock,
+html.feed-lock body {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
 body {
   color: var(--ink);
   font-family: var(--font-geist), system-ui, sans-serif;

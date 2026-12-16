@@ -9,7 +9,10 @@ import type { FeedState } from "./useFeed";
 
 const SWIPE_PX = 70;
 const SWIPE_VELOCITY = 450;
-const WHEEL_COOLDOWN_MS = 650;
+// One wheel/trackpad gesture = one card. A gesture ends after this much quiet (trackpad momentum
+// keeps sending events for ~1 s, which a fixed cooldown counted as a second swipe).
+const WHEEL_GESTURE_GAP_MS = 250;
+const WHEEL_TRIGGER_PX = 40;
 const SPRING = { type: "spring", stiffness: 240, damping: 30 } as const;
 // Cards enter from the side you swiped toward and leave by the other (custom = feed.direction).
 const CARD = {
@@ -55,7 +58,7 @@ function RailButton({
 export function Screen({ feed }: { feed: FeedState }) {
   const { current, personas, persona, setPersona, liked, showWhy, likeBurst, error } = feed;
   const throttled = error?.endsWith("-> 429");
-  const lastWheel = useRef(0);
+  const wheel = useRef({ last: 0, sum: 0, fired: false });
   const root = useRef<HTMLDivElement>(null);
 
   // A swipe on the feed must never scroll or bounce the page (iOS Safari still rubber-bands with
@@ -65,8 +68,38 @@ export function Screen({ feed }: { feed: FeedState }) {
     if (!el) return;
     const stop = (e: TouchEvent) => e.preventDefault();
     el.addEventListener("touchmove", stop, { passive: false });
-    return () => el.removeEventListener("touchmove", stop);
+    // The page itself must not scroll or rubber-band while the feed is open (iOS bounces the
+    // document even when it fits the screen).
+    document.documentElement.classList.add("feed-lock");
+    return () => {
+      el.removeEventListener("touchmove", stop);
+      document.documentElement.classList.remove("feed-lock");
+    };
   }, []);
+
+  // Wheel / trackpad / mouse scroll: non-passive so the page never scrolls behind the feed.
+  const { next, prev } = feed;
+  useEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const w = wheel.current;
+      const now = performance.now();
+      if (now - w.last > WHEEL_GESTURE_GAP_MS) {
+        w.sum = 0;
+        w.fired = false;
+      }
+      w.last = now;
+      w.sum += e.deltaY;
+      if (w.fired || Math.abs(w.sum) < WHEEL_TRIGGER_PX) return;
+      w.fired = true;
+      if (w.sum > 0) void next();
+      else prev();
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [next, prev]);
 
   // Outside the phone (desktop), any click also closes Why?; inside, the backdrop/sheet do.
   const { closeWhy } = feed;
@@ -82,17 +115,7 @@ export function Screen({ feed }: { feed: FeedState }) {
   const personaLabel = personas.find((p) => p.user_id === persona)?.label ?? "New viewer";
 
   return (
-    <div
-      ref={root}
-      className="absolute inset-0 touch-none overscroll-none select-none"
-      onWheel={(e) => {
-        if (Math.abs(e.deltaY) <= 30 || performance.now() - lastWheel.current < WHEEL_COOLDOWN_MS)
-          return;
-        lastWheel.current = performance.now();
-        if (e.deltaY > 0) void feed.next();
-        else feed.prev();
-      }}
-    >
+    <div ref={root} className="absolute inset-0 touch-none overscroll-none select-none">
       <AnimatePresence initial={false} mode="popLayout" custom={feed.direction}>
         {current ? (
           <motion.div

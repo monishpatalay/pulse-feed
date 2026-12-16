@@ -78,8 +78,9 @@ class LiveTrainer:
         self.updater.mark_seen(users, items, np.full(len(rows), now))
         t0 = time.perf_counter()
         stats = self.updater.update(batch, now)
+        loss = None if stats.loss is None else round(stats.loss, 4)
         meta = {
-            "n_examples": stats.n_examples, "loss": round(stats.loss, 4),
+            "n_examples": stats.n_examples, "loss": loss,
             "touched_items": stats.touched_items, "expired_items": stats.expired_items,
             "train_ms": round((time.perf_counter() - t0) * 1000, 1),
         }  # fmt: skip

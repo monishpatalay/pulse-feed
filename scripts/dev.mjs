@@ -11,6 +11,7 @@ const lan =
 const env = {
   ...process.env,
   PULSE_RUN_TRAINER: "true",
+  PULSE_REPLAY_SPEED: "120", // background traffic, as in the hosted demo (Dockerfile)
   NEXT_PUBLIC_API_URL: `http://${lan}:8000`,
   PULSE_DEV_HOST: lan, // next.config.ts allows the phone to load dev assets from this address
 };

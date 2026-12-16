@@ -259,7 +259,8 @@ async def metrics_stream(request: Request) -> StreamingResponse:
 
     async def gen() -> AsyncIterator[str]:
         while not await request.is_disconnected():
-            yield f"data: {json.dumps(metrics_snapshot(ctx))}\n\n"
+            # allow_nan=False: browsers' JSON.parse rejects NaN; fail here, not in the dashboard
+            yield f"data: {json.dumps(metrics_snapshot(ctx), allow_nan=False)}\n\n"
             await asyncio.sleep(1.0)
 
     return StreamingResponse(gen(), media_type="text/event-stream",

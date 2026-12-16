@@ -21,7 +21,7 @@ DAY_MS = 86_400_000
 @dataclass(frozen=True)
 class UpdateStats:
     n_examples: int
-    loss: float
+    loss: float | None  # None: batch too small to train on
     touched_items: int
     expired_items: int
     expired_users: int
@@ -69,7 +69,7 @@ class OnlineUpdater:
         exp_i, exp_u = self._expire(now_ms)
         return UpdateStats(
             n_examples=len(batch),
-            loss=float(np.mean(losses)) if losses else float("nan"),
+            loss=float(np.mean(losses)) if losses else None,
             # Positives plus history items (their embeddings are pooled into the user vector).
             touched_items=int(len(np.union1d(batch.items, batch.hist[batch.hist >= 0]))),
             expired_items=exp_i,

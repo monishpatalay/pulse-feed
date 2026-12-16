@@ -56,8 +56,14 @@ export function Dashboard() {
     es.onopen = () => setStatus("live");
     es.onerror = () => setStatus("down");
     es.onmessage = (e) => {
+      let m: Metrics;
+      try {
+        m = JSON.parse(e.data) as Metrics;
+      } catch {
+        return; // one bad tick must not take the whole page down; the next one replaces it
+      }
       setStatus("live");
-      setHistory((h) => [...h.slice(-(HISTORY - 1)), JSON.parse(e.data) as Metrics]);
+      setHistory((h) => [...h.slice(-(HISTORY - 1)), m]);
     };
     return () => es.close();
   }, []);

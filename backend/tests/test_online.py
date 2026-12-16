@@ -50,3 +50,14 @@ def test_expiry_resets_stale_ids_only(cfg):
     assert torch.any(up.model.item_id.weight[6] != 0)
     # Already-expired rows are not counted again.
     assert up.update(ex.take(np.arange(0)), now_ms=10 * DAY_MS).expired_items == 1  # item 6 now
+
+
+def test_one_example_batch_reports_no_loss_not_nan(cfg):
+    """Too small to train on (< 2 examples). The stats feed the dashboard's JSON stream, where
+    NaN is not valid JSON and crashed the page."""
+    import json
+
+    up, ex = _setup(cfg)
+    stats = up.update(ex.take(np.arange(1)), now_ms=0)
+    assert stats.loss is None
+    json.dumps({"loss": stats.loss}, allow_nan=False)
