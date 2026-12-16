@@ -111,8 +111,7 @@ test("ERR-14, STA-05 (BUG-06): an expired session is replaced and the feed carri
   // From now on the server has forgotten the old session (as after 2 h idle).
   await page.route(API, (r) => {
     const req = r.request();
-    const usesOld =
-      req.url().includes(`session_id=${old}`) || (req.postData() ?? "").includes(old);
+    const usesOld = req.url().includes(`session_id=${old}`) || (req.postData() ?? "").includes(old);
     return usesOld ? r.fulfill({ status: 404, json: { detail: "unknown session" } }) : r.continue();
   });
   await page.keyboard.press("j");

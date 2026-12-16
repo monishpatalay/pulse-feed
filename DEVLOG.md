@@ -427,3 +427,21 @@ Paging with `mark_seen=true` now renews the session's TTL, so the expiry test id
 instead of polling `/recommend` (which kept the session alive).
 
 Backend 68 tests (was 46); browser 42 (was 1). The fixture API fixtures moved to `conftest.py`.
+
+## E2E test plan, phase 4: dashboard, results page, page widths, and online training
+
+- `pages.spec.ts` (7 tests). The dashboard connects to the live stream. One malformed SSE tick is
+  skipped, and a `loss` of null renders as "null", not NaN. Results renders with the API down.
+  Every retrieval, ranking and paired-difference number on Results is compared with
+  `reports/*.json`, read-only, along with each verdict's sign; Results says what freshness.json
+  says (online is *worse* than daily retraining; live session state is *better*). The serving
+  numbers match loadtest.json. No page scrolls sideways at 320 px.
+- `test_online_integration.py` (2 tests, real in-process trainer every 0.2 s). One positive
+  publishes a version with `n_examples` 1 and a `loss` of null, and the SSE stream then parses.
+  Rankings stay 200, five long and duplicate-free across at least two hot swaps.
+- Section ids are on the headings, not the `<section>`. Tests scope with
+  `section[aria-labelledby=…]`.
+- Totals: backend 70; browser 49 in about 3 min locally. The last 3 full runs in a row passed
+  49/49. One run before those failed QUE-14 (slow /events, fast swipes); the error was not
+  captured, and the test passed 3/3 alone and 3/3 in later full runs. It is noted as a possible
+  flake, not fixed.
