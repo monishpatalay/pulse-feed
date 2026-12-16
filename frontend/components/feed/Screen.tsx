@@ -2,6 +2,7 @@
 
 import { AnimatePresence, motion } from "motion/react";
 import { useRef } from "react";
+import { nameTags, tagName } from "@/lib/api";
 import { ChevronDown, Heart, Spark } from "./icons";
 import { Poster } from "./Poster";
 import type { FeedState } from "./useFeed";
@@ -65,7 +66,7 @@ export function Screen({ feed }: { feed: FeedState }) {
           <motion.div
             key={current.video_id}
             data-testid="video-card"
-            aria-label={`Video ${current.video_id}, tag ${current.card.primary_tag}`}
+            aria-label={`Video ${current.video_id}, ${tagName(current.card.primary_tag)}`}
             className="absolute inset-0 cursor-grab active:cursor-grabbing"
             initial={{ y: "100%" }}
             animate={{ y: 0 }}
@@ -98,7 +99,7 @@ export function Screen({ feed }: { feed: FeedState }) {
         <label className="relative flex items-center gap-1.5 rounded-full bg-black/25 px-3.5 py-1.5 text-[13px] text-white backdrop-blur-md">
           <span className="font-semibold">For you</span>
           <span className="text-white/50">·</span>
-          <span className="max-w-[9rem] truncate text-white/80">{personaLabel}</span>
+          <span className="max-w-[9rem] truncate text-white/80">{nameTags(personaLabel)}</span>
           <ChevronDown className="size-3.5 text-white/70" />
           <select
             data-testid="persona"
@@ -110,7 +111,7 @@ export function Screen({ feed }: { feed: FeedState }) {
             <option value="">New viewer (cold start)</option>
             {personas.map((p) => (
               <option key={p.user_id} value={p.user_id}>
-                {p.label}
+                {nameTags(p.label)}
               </option>
             ))}
           </select>
@@ -186,7 +187,7 @@ export function Screen({ feed }: { feed: FeedState }) {
           >
             <span className="mx-auto mb-3 block h-1 w-9 rounded-full bg-rule" aria-hidden />
             <p className="eyebrow">why this video</p>
-            <p className="serif mt-1 text-[26px] leading-[1.05]">{current.reason}</p>
+            <p className="serif mt-1 text-[26px] leading-[1.05]">{nameTags(current.reason)}</p>
             <dl className="mt-4 grid grid-cols-2 gap-3 border-t border-rule pt-3 font-mono text-[11px]">
               <div>
                 <dt className="text-muted">rank score</dt>

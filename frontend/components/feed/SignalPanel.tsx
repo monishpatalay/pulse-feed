@@ -1,7 +1,7 @@
 "use client";
 
 import { AnimatePresence, motion } from "motion/react";
-import { tagHue } from "@/lib/api";
+import { tagHue, tagName } from "@/lib/api";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import type { Signal } from "./signals";
 import type { FeedState } from "./useFeed";
@@ -84,7 +84,7 @@ export function SignalPanel({ feed }: { feed: FeedState }) {
                     style={{ background: `hsl(${tagHue(e.tag)} 70% 50%)` }}
                     aria-hidden
                   />
-                  #{e.tag}
+                  #{tagName(e.tag)}
                 </span>
                 <span className={signalStyle[e.signal]}>{e.signal}</span>
                 <span className="text-right font-mono text-[11px] text-muted">
@@ -105,7 +105,7 @@ export function SignalPanel({ feed }: { feed: FeedState }) {
                 key={tag}
                 className="grid grid-cols-[3rem_1fr_2.5rem] items-center gap-3 text-[12px]"
               >
-                <span className="font-mono">#{tag}</span>
+                <span className="font-mono">#{tagName(Number(tag))}</span>
                 <span className="h-1.5 overflow-hidden rounded-full bg-paper-3">
                   <motion.span
                     className="block h-full origin-left rounded-full"

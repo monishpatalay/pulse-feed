@@ -2,22 +2,26 @@
 
 import { motion } from "motion/react";
 import type { Card } from "@/lib/api";
-import { tagHue } from "@/lib/api";
+import { photoFor, tagHue, tagName } from "@/lib/api";
+import { useState } from "react";
 
 const fmt = new Intl.NumberFormat("en", { notation: "compact" });
 const LONG_VIEW_MS = 5000;
 const LONG_VIEW_FRACTION = 0.7;
 
 /**
- * KuaiRand ships no media, so each video gets a stand-in photo (Lorem Picsum, seeded by video id so
- * it is stable) over a gradient hued by its tag. The photo is decoration, not the video's content;
- * the play bar runs for the real duration and the tick marks the long-view line.
+ * KuaiRand ships no media, so each tag gets a stand-in topic and the card shows a CC photo of it
+ * (Openverse, picked by video id so it is stable). Same tag, same kind of photo: when the model
+ * learns you like a tag, you see it. The play bar runs for the real duration; the tick marks the
+ * long-view line. The tag hue shows while the photo loads, or if it fails.
  */
 export function Poster({ item, fresh }: { item: Card; fresh: boolean }) {
   const { card } = item;
   const hue = tagHue(card.primary_tag);
   const longAt = Math.min(LONG_VIEW_MS, LONG_VIEW_FRACTION * card.duration_s * 1000);
   const longFrac = Math.min(1, longAt / (card.duration_s * 1000));
+  const photo = photoFor(item.video_id, card.primary_tag);
+  const [failed, setFailed] = useState(false);
   return (
     <div className="absolute inset-0 overflow-hidden" style={{ background: `hsl(${hue} 45% 14%)` }}>
       <div
@@ -30,17 +34,19 @@ export function Poster({ item, fresh }: { item: Card; fresh: boolean }) {
           filter: "blur(24px)",
         }}
       />
-      {/* ponytail: plain <img>, no next/image; picsum already serves the exact size. */}
-      <motion.img
-        key={item.video_id}
-        src={`https://picsum.photos/seed/pulse-${item.video_id}/720/1280`}
-        alt=""
-        draggable={false}
-        initial={{ opacity: 0, scale: 1.08 }}
-        animate={{ opacity: 1, scale: 1 }}
-        transition={{ duration: 0.9, ease: [0.16, 1, 0.3, 1] }}
-        className="absolute inset-0 h-full w-full object-cover"
-      />
+      {/* ponytail: plain <img>, no next/image; Openverse thumbnails are already resized. */}
+      {photo && !failed && (
+        <motion.img
+          src={photo.src}
+          alt={tagName(card.primary_tag)}
+          draggable={false}
+          onError={() => setFailed(true)}
+          initial={{ opacity: 0, scale: 1.08 }}
+          animate={{ opacity: 1, scale: 1 }}
+          transition={{ duration: 0.9, ease: [0.16, 1, 0.3, 1] }}
+          className="absolute inset-0 h-full w-full object-cover"
+        />
+      )}
       <div
         aria-hidden
         className="absolute inset-0 bg-gradient-to-b from-black/40 via-transparent to-black/80"
@@ -52,7 +58,7 @@ export function Poster({ item, fresh }: { item: Card; fresh: boolean }) {
         transition={{ delay: 0.15, duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
         className="serif absolute bottom-[20%] left-[6%] text-[clamp(3rem,18cqw,5.5rem)] leading-[0.85] text-white italic drop-shadow-lg"
       >
-        #{card.primary_tag}
+        #{tagName(card.primary_tag)}
       </motion.p>
 
       {fresh && (
@@ -71,13 +77,23 @@ export function Poster({ item, fresh }: { item: Card; fresh: boolean }) {
         </p>
         <p className="mt-1 flex flex-wrap gap-x-2 text-[13px] text-white/85">
           {card.tags.map((t) => (
-            <span key={t}>#{t}</span>
+            <span key={t}>#{tagName(t)}</span>
           ))}
         </p>
         <p className="mt-1.5 font-mono text-[11px] text-white/60">
           {card.duration_s.toFixed(0)}s · {fmt.format(card.views)} views ·{" "}
           {(card.ctr * 100).toFixed(0)}% click
         </p>
+        {photo && !failed && (
+          <a
+            href={photo.page}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="mt-1 block truncate text-[10px] text-white/45 hover:text-white/80"
+          >
+            stand-in photo · {photo.by} · {photo.license}
+          </a>
+        )}
       </div>
 
       <div className="absolute right-[5%] bottom-[3.2%] left-[5%] h-[3px] rounded-full bg-white/20">

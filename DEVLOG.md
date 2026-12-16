@@ -186,3 +186,15 @@ Instrument Serif + Geist, one vermilion accent), Awwwards-style.
   events flow. Everything honours `prefers-reduced-motion`.
 - The freshness chart is drawn natively from `freshness.json` instead of embedding the
   matplotlib PNG, so it shares the site's palette and type.
+
+## Topic photos on cards
+
+- KuaiRand has no media and its tags are anonymous ids. Random photos hid the learning: the model
+  shifted toward a tag, but every card looked unrelated. Each of the 69 tags now gets an invented
+  stand-in topic ("dog", "ocean", ...) and cards show Creative Commons photos of that topic from
+  Openverse (`scripts/fetch_photos.py` → `frontend/lib/photos.json`, no API key, credited on card).
+  The topic names are cosmetic; the tag behaviour underneath is real.
+- Manual check against the running API (liking only one topic, skipping the rest): the topic's
+  share went from 1/10 to 4/10 after the first batch of likes. 4/10 is the ceiling set by the
+  rerank diversity rule (≤2 per tag in any 5). It fell back to 1–2/10 after ~5 rounds, most likely
+  because the unseen videos of that tag in the 300-item retrieval pool run out (not yet verified).

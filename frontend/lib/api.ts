@@ -1,3 +1,15 @@
+import photos from "./photos.json";
+
+/** Stand-in topic per anonymous KuaiRand tag id (see scripts/fetch_photos.py). */
+export const tagName = (tag: number) => photos.tags[tag]?.topic ?? String(tag);
+/** Rewrites "#12" in backend text (reasons, persona labels) to "#dog". */
+export const nameTags = (text: string) => text.replace(/#(\d+)/g, (_, t) => `#${tagName(+t)}`);
+/** Same tag -> same topic; the video id picks which photo of that topic, so it stays stable. */
+export const photoFor = (videoId: number, tag: number) => {
+  const list = photos.tags[tag]?.photos;
+  return list?.length ? list[videoId % list.length] : null;
+};
+
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
 export type Card = {
