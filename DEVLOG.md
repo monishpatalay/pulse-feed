@@ -242,9 +242,35 @@ Two problems this left open (measured):
   | 0.4 | 4, 4 | 4.0 |
 
   Selection-user NDCG@10 (train_meta.json): λ=0.1 0.4362, λ=0.2 0.4346, λ=0.4 0.4334. The gap is
-  smaller than the CI width (about ±0.003), so the offline evidence can't tell them apart. 0.2 is the
+  smaller than the CI width (about ±0.003), so the offline evidence can't tell them apart. 0.2 was the
   smallest value that follows a small tag. It is `PULSE_SERVE_AFFINITY_WEIGHT` and `/metrics`
   reports the λ in use. The results table still shows the offline-selected λ=0.1 model.
 - **Browser check after the fixes:** like a topic 3 times and then skip it every time: birds moves on
   after 3 skips (before: 6–12). Rainforest takes 5, because it also leads the popularity prior.
   Watching a topic past the long-view mark still holds it at 9–10 of the next 10.
+
+## Small topics ran dry: `/recommend` marked every returned card as seen
+
+Found while re-testing. `/recommend` put all 10 returned videos on the session's seen list, but
+the app now re-ranks up to 3 times per card and shows only the head of each ranking. Every call
+hid 9 videos nobody saw. A small topic (sunset has 41 videos) was used up within a few cards.
+
+Measured in-process (scratch script, the app's call pattern: like, re-rank, long view, re-rank,
+next; skip anything off-topic; 12 cards):
+
+| setting | sunset (41) | kitten (35) | rabbit (82) | coffee (418) |
+|---|---|---|---|---|
+| λ 0.2, every returned card marked seen (before) | 1/12 | 2/12 | 11/12 | 12/12 |
+| λ 0.2, only shown cards marked seen | 1/12 | 8/12 | 12/12 | 12/12 |
+| λ 0.4, every returned card marked seen | 10/12 | 7/12 | 12/12 | 12/12 |
+| λ 0.4, only shown cards marked seen (now) | 12/12 | 12/12 | 12/12 | 12/12 |
+
+Both causes mattered:
+- `/recommend?mark_seen=false` leaves the seen list alone. The app passes it, because its events
+  already mark every shown card seen. A ranking that arrives before that event is applied is
+  filtered against a local list of swiped cards. The default stays `true` for plain paging clients.
+- Serving λ is now 0.4 (was 0.2). Selection-user NDCG@10 0.4334 vs 0.4362 at the trained 0.1, inside
+  the ±0.003 CI. The table above is the reason.
+
+The boredom check still passes at 0.4: like birds 3 times, then skip every birds card, and the feed
+moves on after the skips (birds 7 of 16, sports car 7 of 16). The 37 feed checks pass.

@@ -118,8 +118,9 @@ Configuration is set through environment variables with the `PULSE_` prefix; see
   ids, so each tag gets an invented topic name ("dog", "coffee") and cards show Creative Commons
   stand-in photos of that topic from Openverse, credited on the card. The topic names are
   cosmetic; the tag behaviour underneath is real. Watch time is how long you stay on a card.
-- **Serving λ differs from the offline pick.** The live tag weight is 0.2; training selected 0.1.
-  They are within noise on held-out users. 0.2 lets the feed follow a small tag after one like.
+- **Serving λ differs from the offline pick.** The live tag weight is 0.4; training selected 0.1.
+  They are within noise on held-out users (NDCG@10 0.4334 vs 0.4362, CI ±0.003). 0.4 lets the feed
+  stay on a small tag (35–41 videos) after one like.
   Live sessions also count quick skips against a tag, a signal the offline logs don't have.
   Details and numbers are in DEVLOG ("Small tags and skips").
 - **Online learning rate not tuned.** The online arms use one learning rate (0.01 for sparse

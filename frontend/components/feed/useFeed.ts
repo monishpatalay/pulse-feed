@@ -26,6 +26,9 @@ export function useFeed() {
   const [pressed, setPressed] = useState<{ control: Control; at: number } | null>(null);
   const [likeBurst, setLikeBurst] = useState(0);
   const shownAt = useRef(0);
+  // Cards already swiped past. Their view event marks them seen on the server, but a ranking
+  // requested before that event is applied could still contain them.
+  const shown = useRef<Set<number>>(new Set());
   const busy = useRef(false);
   const reported = useRef<number | null>(null); // video whose long view was already sent
   const latestReq = useRef(0);
@@ -52,6 +55,7 @@ export function useFeed() {
         setLog([]);
         setLiked(new Set());
         setFreshIds(new Set());
+        shown.current = new Set();
         shownAt.current = performance.now();
         setError(null);
       } catch (e) {
@@ -92,8 +96,8 @@ export function useFeed() {
       if (req !== latestReq.current) return; // an older ranking must not overwrite a newer one
       setQueue((q) => {
         const keep = q.slice(0, 1);
-        const seen = new Set(keep.map((c) => c.video_id));
-        return [...keep, ...recs.filter((c) => !seen.has(c.video_id))];
+        const skip = new Set([...shown.current, ...keep.map((c) => c.video_id)]);
+        return [...keep, ...recs.filter((c) => !skip.has(c.video_id))];
       });
       setFreshIds(new Set(recs.map((c) => c.video_id)));
       setError(null);
@@ -132,6 +136,7 @@ export function useFeed() {
       signal: signalFor(watch, current.card.duration_s),
       ms: watch,
     });
+    shown.current.add(current.video_id);
     setQueue((q) => q.slice(1));
     shownAt.current = performance.now();
     // ponytail: a long view already sent at the mark is not re-sent; the extra seconds past it
@@ -188,7 +193,12 @@ export function useFeed() {
     if (!sid || queue.length === 0 || queue.length >= REFILL_BELOW || busy.current) return;
     api.recommend(sid, 10).then(
       (recs) =>
-        setQueue((q) => [...q, ...recs.filter((c) => !q.some((x) => x.video_id === c.video_id))]),
+        setQueue((q) => [
+          ...q,
+          ...recs.filter(
+            (c) => !shown.current.has(c.video_id) && !q.some((x) => x.video_id === c.video_id),
+          ),
+        ]),
       (e: Error) => setError(e.message),
     );
   }, [sid, queue.length]);

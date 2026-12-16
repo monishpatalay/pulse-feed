@@ -43,11 +43,11 @@ class Settings(BaseSettings):
     model_poll_s: float = 1.0
     cors_origins: list[str] = ["*"]
     max_events_per_request: int = 100
-    # λ for the live tag share at serving time. Training picks λ on held-out users (0.1 today);
-    # 0.2 scores within noise of it offline (NDCG@10 0.4346 vs 0.4362) and is the smallest value
-    # that lets a one-like session follow a small tag (DEVLOG "Small tags and skips").
+    # λ for the live tag share at serving time. Training picks λ on held-out users (0.1 today).
+    # 0.4 scores NDCG@10 0.4334 vs 0.4362 there (inside the ±0.003 CI) and is what lets a one-like
+    # session keep a small tag at the top of the feed (DEVLOG "Small tags and skips").
     # None = use the trained value.
-    serve_affinity_weight: float | None = 0.2
+    serve_affinity_weight: float | None = 0.4
 
     # Online learning (PRD §6.3)
     online_interval_s: float = 10.0

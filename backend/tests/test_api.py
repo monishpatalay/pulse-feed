@@ -134,3 +134,26 @@ def test_liked_tag_is_served_even_when_retrieval_misses_it(artifacts, monkeypatc
         assert _wait(lambda: c.get("/metrics").json()["events_total"] >= 2)
         nxt = c.get("/recommend", params={"session_id": sid, "k": 3}).json()
         assert far[0] in {r["card"]["primary_tag"] for r in nxt}
+
+
+def test_recommend_without_mark_seen_keeps_unshown_cards(client):
+    """The app re-ranks several times per card it shows; only cards actually shown (reported
+    through events) may be hidden, or small tags run dry after a few cards."""
+
+    def page(sid, **kw):
+        return [
+            r["video_id"]
+            for r in client.get("/recommend", params={"session_id": sid, "k": 5, **kw}).json()
+        ]
+
+    def show(sid, vid):  # report the card as shown; once applied, it leaves the feed
+        ev = {"session_id": sid, "video_id": vid, "type": "view", "watch_ms": 300, "ts": 1}
+        assert client.post("/events", json={"events": [ev]}).status_code == 202
+
+    for mark, expect_overlap in ((False, True), (True, False)):
+        sid = client.post("/session", json={}).json()["session_id"]
+        first = page(sid, mark_seen=mark)
+        show(sid, first[0])  # card 0 was shown; cards 1-4 were only fetched
+        assert _wait(lambda f=first, s=sid, m=mark: f[0] not in page(s, mark_seen=m))
+        nxt = page(sid, mark_seen=mark)
+        assert bool(set(first[1:]) & set(nxt)) == expect_overlap

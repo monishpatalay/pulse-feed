@@ -65,8 +65,10 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ persona_user_id }),
     }),
+  // mark_seen=false: the server learns what was shown from our events, so re-ranking several
+  // times per card does not use up small topics.
   recommend: (sid: string, k = 10) =>
-    call<Card[]>(`/recommend?session_id=${encodeURIComponent(sid)}&k=${k}`),
+    call<Card[]>(`/recommend?session_id=${encodeURIComponent(sid)}&k=${k}&mark_seen=false`),
   events: (events: FeedEvent[]) =>
     call<{ accepted: number }>("/events", { method: "POST", body: JSON.stringify({ events }) }),
   metrics: () => call<Metrics>("/metrics"),

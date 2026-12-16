@@ -153,6 +153,9 @@ async def recommend(
     request: Request,
     session_id: str = Query(min_length=1, max_length=64),
     k: int = Query(10, ge=1, le=50),
+    # False: the client reports what it actually shows through events (the web app does, and
+    # re-ranks several times per card); True: everything returned counts as seen (paging).
+    mark_seen: bool = True,
 ) -> list[dict]:
     ctx = _ctx(request)
     t0 = time.perf_counter()
@@ -169,7 +172,8 @@ async def recommend(
     else:
         recs = ctx.recommender.recommend(model, state, k, time.localtime().tm_hour)
         ctx.cache[session_id] = (key, recs)
-    await ctx.store.mark_seen(session_id, [r["video_id"] for r in recs])
+    if mark_seen:
+        await ctx.store.mark_seen(session_id, [r["video_id"] for r in recs])
     ctx.latency.observe((time.perf_counter() - t0) * 1000)
     return recs
 
