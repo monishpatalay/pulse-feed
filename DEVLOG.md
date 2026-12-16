@@ -172,3 +172,17 @@ above quote the previous run).
 - Fix found on the way: compose built a separate copy of the image for each of the 4 services,
   which filled the disk and crashed the Docker daemon. All app services now share one
   `pulse-api` image built once.
+
+### Frontend redesign (2026-12-16)
+User feedback: the first UI looked generic ("AI generated"), the like button needed scrolling,
+and the guide was basic. New direction, chosen by the user: warm editorial (paper/ink,
+Instrument Serif + Geist, one vermilion accent), Awwwards-style.
+- The feed fits one viewport: a CSS iPhone 17 Pro Max (Cosmic Orange) whose screen holds the
+  whole interaction (like / why / next rail, persona switcher, why-sheet), so nothing sits below
+  the fold. Below `lg` the frame disappears and the screen fills the device.
+- Motion (Framer Motion) is used to explain, not decorate: cards travel up like a swipe, the play
+  bar runs for the video's real duration with a tick at the long-view threshold, keycaps in the
+  guide flash when their key is used, and a pulse runs along the pipeline strip only while
+  events flow. Everything honours `prefers-reduced-motion`.
+- The freshness chart is drawn natively from `freshness.json` instead of embedding the
+  matplotlib PNG, so it shares the site's palette and type.
