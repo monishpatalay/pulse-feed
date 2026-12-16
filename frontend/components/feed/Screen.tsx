@@ -1,7 +1,7 @@
 "use client";
 
 import { AnimatePresence, motion } from "motion/react";
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { nameTags, tagName } from "@/lib/api";
 import { ChevronDown, Heart, Spark } from "./icons";
 import { Poster } from "./Poster";
@@ -11,6 +11,13 @@ const SWIPE_PX = 70;
 const SWIPE_VELOCITY = 450;
 const WHEEL_COOLDOWN_MS = 650;
 const SPRING = { type: "spring", stiffness: 240, damping: 30 } as const;
+// Cards enter from the side you swiped toward and leave by the other (custom = feed.direction).
+const CARD = {
+  enter: (dir: 1 | -1) => ({ y: dir > 0 ? "100%" : "-100%" }),
+  center: { y: 0, scale: 1, opacity: 1 },
+  exit: (dir: 1 | -1) =>
+    dir > 0 ? { y: "-100%", scale: 0.96, opacity: 0.5 } : { y: "100%", scale: 0.96, opacity: 0.5 },
+};
 
 function RailButton({
   label,
@@ -49,35 +56,62 @@ export function Screen({ feed }: { feed: FeedState }) {
   const { current, personas, persona, setPersona, liked, showWhy, likeBurst, error } = feed;
   const throttled = error?.endsWith("-> 429");
   const lastWheel = useRef(0);
+  const root = useRef<HTMLDivElement>(null);
+
+  // A swipe on the feed must never scroll or bounce the page (iOS Safari still rubber-bands with
+  // touch-action: none alone). Motion's drag uses pointer events, which this does not block.
+  useEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    const stop = (e: TouchEvent) => e.preventDefault();
+    el.addEventListener("touchmove", stop, { passive: false });
+    return () => el.removeEventListener("touchmove", stop);
+  }, []);
+
+  // Outside the phone (desktop), any click also closes Why?; inside, the backdrop/sheet do.
+  const { closeWhy } = feed;
+  useEffect(() => {
+    if (!showWhy) return;
+    const close = (e: PointerEvent) => {
+      if (!root.current?.contains(e.target as Node)) closeWhy();
+    };
+    document.addEventListener("pointerdown", close);
+    return () => document.removeEventListener("pointerdown", close);
+  }, [showWhy, closeWhy]);
   const isLiked = current ? liked.has(current.video_id) : false;
   const personaLabel = personas.find((p) => p.user_id === persona)?.label ?? "New viewer";
 
   return (
     <div
-      className="absolute inset-0 touch-none select-none"
+      ref={root}
+      className="absolute inset-0 touch-none overscroll-none select-none"
       onWheel={(e) => {
-        if (e.deltaY > 30 && performance.now() - lastWheel.current > WHEEL_COOLDOWN_MS) {
-          lastWheel.current = performance.now();
-          void feed.next();
-        }
+        if (Math.abs(e.deltaY) <= 30 || performance.now() - lastWheel.current < WHEEL_COOLDOWN_MS)
+          return;
+        lastWheel.current = performance.now();
+        if (e.deltaY > 0) void feed.next();
+        else feed.prev();
       }}
     >
-      <AnimatePresence initial={false} mode="popLayout">
+      <AnimatePresence initial={false} mode="popLayout" custom={feed.direction}>
         {current ? (
           <motion.div
             key={current.video_id}
             data-testid="video-card"
             aria-label={`Video ${current.video_id}, ${tagName(current.card.primary_tag)}`}
             className="absolute inset-0 cursor-grab active:cursor-grabbing"
-            initial={{ y: "100%" }}
-            animate={{ y: 0 }}
-            exit={{ y: "-100%", scale: 0.96, opacity: 0.5 }}
+            custom={feed.direction}
+            variants={CARD}
+            initial="enter"
+            animate="center"
+            exit="exit"
             transition={SPRING}
             drag="y"
             dragConstraints={{ top: 0, bottom: 0 }}
-            dragElastic={{ top: 0.55, bottom: 0.08 }}
+            dragElastic={{ top: 0.55, bottom: feed.canGoBack ? 0.55 : 0.08 }}
             onDragEnd={(_, info) => {
               if (info.offset.y < -SWIPE_PX || info.velocity.y < -SWIPE_VELOCITY) void feed.next();
+              else if (info.offset.y > SWIPE_PX || info.velocity.y > SWIPE_VELOCITY) feed.prev();
             }}
             onDoubleClick={feed.like}
           >
@@ -133,7 +167,7 @@ export function Screen({ feed }: { feed: FeedState }) {
 
       {/* right rail */}
       <div className="absolute right-[4%] bottom-[16%] z-20 flex flex-col items-center gap-4">
-        <RailButton label={isLiked ? "Liked" : "Like"} onClick={feed.like} active={isLiked}>
+        <RailButton label={isLiked ? "Liked" : "Like"} onClick={feed.toggleLike} active={isLiked}>
           <motion.span
             key={`h${isLiked}`}
             initial={{ scale: 0.6 }}
@@ -186,15 +220,30 @@ export function Screen({ feed }: { feed: FeedState }) {
         )}
       </AnimatePresence>
 
-      {/* why this? sheet */}
+      {/* why this? sheet: a tap anywhere (sheet included), W or Esc closes it */}
       <AnimatePresence>
         {showWhy && current && (
           <motion.div
+            key="why-backdrop"
+            data-testid="why-backdrop"
+            aria-hidden
+            className="absolute inset-0 z-[25] bg-black/20"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onPointerDown={feed.closeWhy}
+          />
+        )}
+        {showWhy && current && (
+          <motion.div
+            role="dialog"
+            aria-label="Why this video"
+            onPointerDown={feed.closeWhy}
             key="why"
             data-testid="why"
             initial={{ y: "105%" }}
             animate={{ y: 0 }}
-            exit={{ y: "105%" }}
+            exit={{ y: "105%", transition: { duration: 0.25, ease: "easeIn" } }}
             transition={SPRING}
             className="absolute inset-x-[3%] bottom-[2.5%] z-30 rounded-[28px] bg-paper p-5 text-ink shadow-2xl"
           >
@@ -215,6 +264,9 @@ export function Screen({ feed }: { feed: FeedState }) {
             </dl>
             <p className="mt-3 text-[11px] leading-snug text-muted">
               Score = two-tower similarity + live share of your engagement on this tag.
+            </p>
+            <p className="mt-3 text-center text-[10px] tracking-wide text-muted uppercase">
+              tap anywhere to close
             </p>
           </motion.div>
         )}

@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 
 from pulse.data.history import LONG_VIEW_WEIGHT
 
-EventType = Literal["impression", "view", "skip", "like"]
+EventType = Literal["impression", "view", "skip", "like", "unlike"]
 SKIP_BELOW_MS = 1_500  # PRD §6.6: a skip is < 1.5 s on screen
 LONG_VIEW_MS = 5_000  # PRD §6.6: long view is >= 5 s ...
 LONG_VIEW_FRACTION = 0.7  # ... or >= 70% of the duration
@@ -43,7 +43,7 @@ class Signals:
 
 def derive_signals(event: Event, duration_ms: float) -> Signals:
     """Labels come from watch time, not from the client's own view/skip label."""
-    if event.type == "impression":
+    if event.type in ("impression", "unlike"):  # unlike only edits session state (StateStore)
         return Signals(False, False, False, False)
     if event.type == "like":
         return Signals(False, True, False, True)

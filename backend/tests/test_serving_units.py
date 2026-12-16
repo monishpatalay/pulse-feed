@@ -113,6 +113,40 @@ def test_like_and_full_watch_of_one_video_count_once():
     asyncio.run(run())
 
 
+def test_unlike_undoes_a_like_but_not_a_full_watch():
+    async def run():
+        store = StateStore(FakeAsyncRedis(decode_responses=True), history_len=4)
+        tables = _tables()
+        await store.create_session("u", None)
+        like = _event(session_id="u", video_id=2, type="like")
+        unlike = _event(session_id="u", video_id=2, type="unlike")
+        await store.apply([like], tables)
+        await store.apply([unlike], tables)
+        st = await store.get("u")
+        assert st.n_pos == 0 and st.tag_pos.get(3, 0) == 0 and (st.hist_items == 2).sum() == 0
+        assert 2 in st.seen  # still shown, so not recommended again
+        # like -> unlike -> like in one batch ends liked, counted once
+        await store.apply([like, unlike, like], tables)
+        st = await store.get("u")
+        assert st.n_pos == 1 and st.tag_pos == {3: 1} and (st.hist_items == 2).sum() == 1
+        # unliking twice is harmless
+        await store.apply([unlike, unlike], tables)
+        assert (await store.get("u")).n_pos == 0
+        # a video watched past the long-view mark stays a positive after the unlike
+        await store.apply([like, _event(session_id="u", video_id=2, watch_ms=20_000)], tables)
+        await store.apply([unlike], tables)
+        st = await store.get("u")
+        assert st.n_pos == 1 and st.tag_pos == {3: 1}
+
+    asyncio.run(run())
+
+
+def test_unlike_is_not_a_training_signal():
+    from pulse.stream.events import derive_signals
+
+    assert not derive_signals(_event(type="unlike", watch_ms=60_000), 10_000).positive
+
+
 def test_memory_bus_fans_out_to_every_group():
     async def run():
         bus = MemoryBus()

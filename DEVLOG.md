@@ -302,3 +302,42 @@ Before the public deploy (`pulse/serving/ratelimit.py`, no new dependency):
   forcing 429s, at load and mid-session).
 - Not limited: `/metrics`, `/metrics/stream` (SSE), `/personas`, `/healthz`. These are read-only
   and don't create state.
+
+## Reels-style controls: unlike, swipe back, closing "Why?", no page scroll
+
+User requests, with the two choices they made (swipe down goes back; unlike undoes the like):
+
+- **Unlike.** The heart button and L toggle the like; double-tap only likes (as on Reels). A new
+  `unlike` event takes the like back from session state: positive count, tag share and history.
+  If the video was also watched past the long-view mark, that watch still counts (`s:{sid}:wv`).
+  Events in a batch apply in order, so like → unlike → like in one request ends liked, counted
+  once. Not undone: the online trainer may already have trained on the like within its 10 s window.
+  Unlike is not a training signal.
+- **Swipe down / ↑ / K / scroll up goes back** through up to 50 cards. The card you came back from
+  stays next in line (re-ranks keep it), and nothing is reported for it until you move past it.
+  Flicking quickly past a card you came back to is not sent as a skip.
+- **"Why?" closes** on a tap anywhere: on the video, on the sheet, outside the phone on desktop, or
+  with W or Esc. It closes on touch-down, so a swipe that starts while it is open only closes it.
+  The click that follows a touch-down close can land on the Why? button under the sheet; a 400 ms
+  guard stops that click from reopening it. The close animation is 0.25 s (was the 1.5 s spring).
+- **Taste bars**: the name column was 3 rem, so "#fireworks" ran under its bar. It is 6.5 rem now,
+  truncated with a tooltip.
+- **Page scroll on phones**: the feed already had `touch-action: none`, but iOS Safari can still
+  rubber-band the page. The feed now cancels `touchmove` (non-passive listener) and sets
+  `overscroll-behavior: none`. Drag uses pointer events, so swipes still work.
+
+Testing: a new scratch Playwright script uses real touch input through CDP on an iPhone 13
+profile (28/28):
+- Swipes up and down don't scroll the page; the page is exactly one screen tall.
+- Back and forward land on the right cards.
+- Heart like/unlike works and reaches the server; double-tap works.
+- Every way of closing "Why?" works, including a swipe while it is open.
+- On desktop, ↑/K/J and Esc work, and taste-bar names don't overlap their bars.
+
+Existing suites: feed 38/38 (the old "clicking Liked again does nothing" check now expects an
+unlike), pages 39/39. These run in Chromium's iPhone emulation, not on a real iPhone, so the iOS
+rubber-band fix is untested on a device.
+
+One pages run failed with a 3 px sideways overflow on /dashboard at 320 px. It did not reproduce
+in 3 targeted runs or 2 full runs. Running the suites twice within a minute trips the
+20-sessions-per-minute limit (429s). That is expected; CI will run with the limits off.

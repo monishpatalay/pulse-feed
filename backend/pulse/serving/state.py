@@ -8,6 +8,7 @@ Keys (all expire after `ttl_s` of inactivity):
                       k<tag> (quick skips per primary tag)
   s:{sid}:v     int   bumps on every applied event (cache key)
   s:{sid}:posv  set   item ids already counted as positive (a like + full watch count once)
+  s:{sid}:wv    set   item ids that are positive from watching (an unlike leaves them counted)
 
 PULSE_REDIS_URL=memory:// uses fakeredis in-process (hosted demo); redis://... uses real Redis.
 """
@@ -17,6 +18,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from pulse.data.history import LONG_VIEW_WEIGHT
 from pulse.serving.tables import Persona, ServingTables
 from pulse.stream.events import Event, derive_signals
 
@@ -98,7 +100,7 @@ class StateStore:
         return bool(await self.r.exists(self._k(sid, "meta")))
 
     def _touch(self, p, sid: str) -> None:
-        for part in ("meta", "hist", "seen", "cnt", "v", "posv"):
+        for part in ("meta", "hist", "seen", "cnt", "v", "posv", "wv"):
             p.expire(self._k(sid, part), self.ttl_s)
 
     async def mark_seen(self, sid: str, items: list[int]) -> None:
@@ -110,8 +112,37 @@ class StateStore:
         await p.execute()
 
     async def apply(self, events: list[Event], tables: ServingTables) -> int:
-        """Fold a batch of events into session state. Returns how many were applied."""
+        """Fold a batch of events into session state, in order. Returns how many were applied."""
         events = [e for e in events if e.video_id < tables.n_items]
+        applied, start = 0, 0
+        for i, e in enumerate(events):  # an unlike must see every event before it applied
+            if e.type == "unlike":
+                applied += await self._apply(events[start:i], tables) + await self._unlike(
+                    e, tables
+                )
+                start = i + 1
+        return applied + await self._apply(events[start:], tables)
+
+    async def _unlike(self, e: Event, tables: ServingTables) -> int:
+        """Take back a like. A video also watched past the long-view mark stays a positive."""
+        sid, vid = e.session_id, e.video_id
+        watched = await self.r.sismember(self._k(sid, "wv"), vid)
+        if not watched and await self.r.srem(self._k(sid, "posv"), vid):
+            tag = int(tables.items.primary_tag[vid])
+            p = self.r.pipeline(transaction=False)
+            p.lrem(self._k(sid, "hist"), 0, f"{vid}:{LONG_VIEW_WEIGHT}")
+            p.hincrby(self._k(sid, "cnt"), "pos", -1)
+            p.hincrby(self._k(sid, "cnt"), f"t{tag}", -1)
+            await p.execute()
+        p = self.r.pipeline(transaction=False)
+        p.incr(self._k(sid, "v"))
+        self._touch(p, sid)
+        await p.execute()
+        return 1
+
+    async def _apply(self, events: list[Event], tables: ServingTables) -> int:
+        if not events:
+            return 0
         dur_ms = tables.items.duration_s * 1000
         sigs = [derive_signals(e, float(dur_ms[e.video_id])) for e in events]
         # A like and a full watch of the same video are one positive, not two: SADD says which
@@ -140,6 +171,8 @@ class StateStore:
                     p.hincrby(self._k(sid, "cnt"), f"k{tag}", 1)
             if s.click and not s.like:
                 p.hincrby(self._k(sid, "cnt"), "clicks", 1)
+            if s.positive and not s.like:  # watched: an unlike can't take this positive back
+                p.sadd(self._k(sid, "wv"), e.video_id)
             if s.positive and first[i]:
                 tag = int(tables.items.primary_tag[e.video_id])
                 p.lpush(self._k(sid, "hist"), f"{e.video_id}:{s.weight}")

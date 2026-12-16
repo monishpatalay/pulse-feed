@@ -25,7 +25,7 @@ export type Persona = { user_id: number; label: string; top_tags: number[]; n_po
 export type FeedEvent = {
   session_id: string;
   video_id: number;
-  type: "impression" | "view" | "skip" | "like";
+  type: "impression" | "view" | "skip" | "like" | "unlike";
   watch_ms?: number;
   ts: number;
 };

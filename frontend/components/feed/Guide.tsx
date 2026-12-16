@@ -28,12 +28,24 @@ const STEPS: { n: string; title: string; body: string; keys: string[]; control?:
   {
     n: "02",
     title: "Next",
-    body: "or swipe up, or scroll",
+    body: "swipe up or scroll; swipe down (↑ K) goes back",
     keys: ["↓", "J", "Space"],
     control: "next",
   },
-  { n: "03", title: "Like", body: "or double-tap the video", keys: ["L"], control: "like" },
-  { n: "04", title: "Why this?", body: "the reason behind each card", keys: ["W"], control: "why" },
+  {
+    n: "03",
+    title: "Like",
+    body: "or double-tap; tap ♥ again to unlike",
+    keys: ["L"],
+    control: "like",
+  },
+  {
+    n: "04",
+    title: "Why this?",
+    body: "the reason behind each card; tap anywhere to close",
+    keys: ["W"],
+    control: "why",
+  },
 ];
 
 export function Guide({ pressed }: { pressed: FeedState["pressed"] }) {

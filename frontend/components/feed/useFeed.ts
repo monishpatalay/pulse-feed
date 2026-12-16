@@ -7,6 +7,8 @@ import { longViewAt, signalFor, type Signal } from "./signals";
 const REFILL_BELOW = 4;
 const LOG_LEN = 8;
 const METRICS_POLL_MS = 5000;
+const WHY_REOPEN_GUARD_MS = 400;
+const BACK_LEN = 50; // cards you can swipe back through
 
 export type LogEntry = { id: number; video: number; tag: number; signal: Signal; ms: number };
 export type Control = "next" | "like" | "why";
@@ -25,6 +27,8 @@ export function useFeed() {
   const [error, setError] = useState<string | null>(null);
   const [pressed, setPressed] = useState<{ control: Control; at: number } | null>(null);
   const [likeBurst, setLikeBurst] = useState(0);
+  const [direction, setDirection] = useState<1 | -1>(1); // 1 = moved to the next card
+  const [backCount, setBackCount] = useState(0);
   const shownAt = useRef(0);
   // Cards already swiped past. Their view event marks them seen on the server, but a ranking
   // requested before that event is applied could still contain them.
@@ -32,6 +36,11 @@ export function useFeed() {
   const busy = useRef(false);
   const reported = useRef<number | null>(null); // video whose long view was already sent
   const latestReq = useRef(0);
+  // Swipe back: cards behind you, and how many cards at the head of the queue a re-rank must keep
+  // (the one on screen plus any you went back past).
+  const behind = useRef<Card[]>([]);
+  const pinned = useRef(1);
+  const revisited = useRef<Set<number>>(new Set());
   const current = queue[0];
 
   const flash = (control: Control) => setPressed({ control, at: performance.now() });
@@ -56,6 +65,10 @@ export function useFeed() {
         setLiked(new Set());
         setFreshIds(new Set());
         shown.current = new Set();
+        behind.current = [];
+        setBackCount(0);
+        pinned.current = 1;
+        revisited.current = new Set();
         shownAt.current = performance.now();
         setError(null);
       } catch (e) {
@@ -95,7 +108,7 @@ export function useFeed() {
       const recs = await api.recommend(session, 10);
       if (req !== latestReq.current) return; // an older ranking must not overwrite a newer one
       setQueue((q) => {
-        const keep = q.slice(0, 1);
+        const keep = q.slice(0, pinned.current);
         const skip = new Set([...shown.current, ...keep.map((c) => c.video_id)]);
         return [...keep, ...recs.filter((c) => !skip.has(c.video_id))];
       });
@@ -130,18 +143,22 @@ export function useFeed() {
     flash("next");
     setShowWhy(false);
     const watch = Math.round(performance.now() - shownAt.current);
-    remember({
-      video: current.video_id,
-      tag: current.card.primary_tag,
-      signal: signalFor(watch, current.card.duration_s),
-      ms: watch,
-    });
+    const signal = signalFor(watch, current.card.duration_s);
+    // Flicking past a card you came back to is navigation, not a skip of it.
+    const flickedBack = revisited.current.has(current.video_id) && signal === "skip";
+    if (!flickedBack) {
+      remember({ video: current.video_id, tag: current.card.primary_tag, signal, ms: watch });
+    }
     shown.current.add(current.video_id);
+    behind.current = [...behind.current, current].slice(-BACK_LEN);
+    setBackCount(behind.current.length);
+    pinned.current = Math.max(1, pinned.current - 1);
+    setDirection(1);
     setQueue((q) => q.slice(1));
     shownAt.current = performance.now();
     // ponytail: a long view already sent at the mark is not re-sent; the extra seconds past it
     // carry no signal the server uses.
-    if (reported.current !== current.video_id) {
+    if (reported.current !== current.video_id && !flickedBack) {
       await send([
         {
           session_id: sid,
@@ -159,6 +176,23 @@ export function useFeed() {
     }
   }, [sid, current, send, refreshTail]);
 
+  // Swipe down: the card you just left comes back. The one on screen stays next in line, so
+  // nothing is reported for it until you actually move past it.
+  const prev = useCallback(() => {
+    if (!current || busy.current || behind.current.length === 0) return;
+    const back = behind.current[behind.current.length - 1];
+    behind.current = behind.current.slice(0, -1);
+    setBackCount(behind.current.length);
+    flash("next");
+    setShowWhy(false);
+    revisited.current.add(back.video_id);
+    pinned.current += 1;
+    setDirection(-1);
+    setQueue((q) => [back, ...q]);
+    shownAt.current = performance.now();
+  }, [current]);
+
+  // Double-tap: like only (as on Reels, double-tapping a liked video keeps it liked).
   const like = useCallback(() => {
     if (!sid || !current) return;
     flash("like");
@@ -171,7 +205,33 @@ export function useFeed() {
     );
   }, [sid, current, liked, send, refreshTail]);
 
+  // Heart button and L: like, or take the like back.
+  const toggleLike = useCallback(() => {
+    if (!sid || !current) return;
+    if (!liked.has(current.video_id)) return like();
+    flash("like");
+    const id = current.video_id;
+    setLiked((s) => {
+      const n = new Set(s);
+      n.delete(id);
+      return n;
+    });
+    setLog((l) => l.filter((e) => !(e.video === id && e.signal === "like")));
+    void send([{ session_id: sid, video_id: id, type: "unlike", ts: Date.now() }]).then(() =>
+      refreshTail(sid),
+    );
+  }, [sid, current, liked, like, send, refreshTail]);
+
+  // A tap on the sheet closes it on touch-down; the click that follows can land on the Why?
+  // button under it and must not reopen the sheet.
+  const closedAt = useRef(0);
+  const closeWhy = useCallback(() => {
+    closedAt.current = performance.now();
+    setShowWhy(false);
+  }, []);
+
   const toggleWhy = useCallback(() => {
+    if (performance.now() - closedAt.current < WHY_REOPEN_GUARD_MS) return;
     flash("why");
     setShowWhy((v) => !v);
   }, []);
@@ -182,12 +242,16 @@ export function useFeed() {
       if (["ArrowDown", "j", " "].includes(e.key)) {
         e.preventDefault();
         void next();
-      } else if (e.key === "l") like();
+      } else if (["ArrowUp", "k"].includes(e.key)) {
+        e.preventDefault();
+        prev();
+      } else if (e.key === "l") toggleLike();
       else if (e.key === "w") toggleWhy();
+      else if (e.key === "Escape") closeWhy();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [next, like, toggleWhy]);
+  }, [next, prev, toggleLike, toggleWhy, closeWhy]);
 
   useEffect(() => {
     if (!sid || queue.length === 0 || queue.length >= REFILL_BELOW || busy.current) return;
@@ -217,9 +281,14 @@ export function useFeed() {
     error,
     pressed,
     likeBurst,
+    direction,
+    canGoBack: backCount > 0,
     next,
+    prev,
     like,
+    toggleLike,
     toggleWhy,
+    closeWhy,
   };
 }
 

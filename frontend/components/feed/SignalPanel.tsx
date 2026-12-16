@@ -103,9 +103,11 @@ export function SignalPanel({ feed }: { feed: FeedState }) {
             {top.map(([tag, w]) => (
               <li
                 key={tag}
-                className="grid grid-cols-[3rem_1fr_2.5rem] items-center gap-3 text-[12px]"
+                className="grid grid-cols-[6.5rem_1fr_2.5rem] items-center gap-3 text-[12px]"
               >
-                <span className="font-mono">#{tagName(Number(tag))}</span>
+                <span className="truncate font-mono" title={`#${tagName(Number(tag))}`}>
+                  #{tagName(Number(tag))}
+                </span>
                 <span className="h-1.5 overflow-hidden rounded-full bg-paper-3">
                   <motion.span
                     className="block h-full origin-left rounded-full"
