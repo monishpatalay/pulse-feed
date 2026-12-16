@@ -28,7 +28,7 @@ test("feed: loads a card, swipes, logs the event, explains itself; results page 
 
   await page.goto("/");
   await expect(page.getByTestId("video-card")).toBeVisible();
-  await expect(page.getByText("online model v3")).toBeVisible();
+  await expect(page.getByLabel("Live signals")).toContainText("v3");
 
   await page.getByTestId("next").click();
   await expect.poll(() => posted.length).toBe(1);

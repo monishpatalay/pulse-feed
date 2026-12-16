@@ -40,6 +40,5 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 lib/reports.json
-public/freshness.png
 /test-results/
 /playwright-report/
