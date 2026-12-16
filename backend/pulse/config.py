@@ -1,0 +1,39 @@
+"""Single source of configuration. Override any field with a PULSE_<NAME> env var."""
+
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="PULSE_", env_file=ROOT / ".env", extra="ignore")
+
+    raw_dir: Path = ROOT / "data/raw/KuaiRand-Pure/data"
+    artifacts_dir: Path = ROOT / "data/artifacts"
+    reports_dir: Path = ROOT / "reports"
+    seed: int = 42
+
+    # Splits (YYYYMMDD, inclusive). Two-tower trains on dates <= tower_end_date; the ranker
+    # trains on the remaining days of the train log so the tower score it sees is out-of-sample.
+    tower_end_date: int = 20220418
+
+    # Two-tower
+    emb_dim: int = 64
+    history_len: int = 50
+    max_tags: int = 3
+    epochs: int = 3
+    batch_size: int = 2048
+    lr: float = 3e-3
+    temperature: float = 0.05
+    user_id_dropout: float = 0.2  # teaches the tower to serve anonymous sessions from history
+    n_candidates: int = 300
+
+    # Ranker blend: final = w * P(click) + (1 - w) * P(long_view)
+    blend_click: float = 0.6
+    bootstrap_samples: int = 200
+
+
+def get_settings() -> Settings:
+    return Settings()
