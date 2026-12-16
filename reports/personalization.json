@@ -1,6 +1,6 @@
 {
  "model": {
-  "model_version": 1009,
+  "model_version": 0,
   "ranker_mode": "tower_affinity",
   "affinity_weight": 0.4
  },
@@ -21,13 +21,13 @@
   "sports car",
   "rainforest",
   "bicycle",
-  "coffee",
   "mountains",
+  "coffee",
+  "puppy",
   "guitar",
   "fireworks",
-  "puppy",
-  "cat",
-  "forest"
+  "forest",
+  "sunset"
  ],
  "experiments": {
   "REC-04_five_swipe_adaptation": {
@@ -98,7 +98,7 @@
   "REC-06_small_topic_retention": {
    "sunset": {
     "hits_in_12": 12,
-    "control_hits_in_12": 0
+    "control_hits_in_12": 1
    },
    "kitten": {
     "hits_in_12": 12,
@@ -130,7 +130,7 @@
     "reached_3_likes": true,
     "cards_to_3_likes": 2,
     "first_other_topic_at": 3,
-    "topic_in_next_8": 3
+    "topic_in_next_8": 2
    },
    "dog": {
     "reached_3_likes": true,
@@ -141,57 +141,60 @@
    "birds": {
     "reached_3_likes": true,
     "cards_to_3_likes": 2,
-    "first_other_topic_at": 4,
-    "topic_in_next_8": 3
+    "first_other_topic_at": 3,
+    "topic_in_next_8": 2
    },
    "coffee": {
     "reached_3_likes": true,
     "cards_to_3_likes": 2,
-    "first_other_topic_at": 4,
-    "topic_in_next_8": 3
+    "first_other_topic_at": 3,
+    "topic_in_next_8": 2
    },
    "flowers": {
     "reached_3_likes": true,
     "cards_to_3_likes": 2,
-    "first_other_topic_at": 4,
-    "topic_in_next_8": 3
+    "first_other_topic_at": 3,
+    "topic_in_next_8": 2
    },
    "mountains": {
     "reached_3_likes": true,
     "cards_to_3_likes": 2,
-    "first_other_topic_at": 4,
-    "topic_in_next_8": 4
+    "first_other_topic_at": 3,
+    "topic_in_next_8": 2
    },
    "rainforest": {
     "reached_3_likes": true,
     "cards_to_3_likes": 2,
-    "first_other_topic_at": 4,
-    "topic_in_next_8": 4
+    "first_other_topic_at": 3,
+    "topic_in_next_8": 3
    }
   },
   "REC-08_preference_switch": {
    "coffee->kitten": {
     "a_in_window1": 10,
     "b_in_window1": 0,
-    "a_in_window2": 8,
-    "b_in_window2": 0
+    "a_in_window2": 3,
+    "b_in_window2": 7,
+    "a_in_window2_if_still_following_a": 10
    },
    "dog->sunset": {
     "a_in_window1": 10,
     "b_in_window1": 0,
-    "a_in_window2": 5,
-    "b_in_window2": 0
+    "a_in_window2": 2,
+    "b_in_window2": 8,
+    "a_in_window2_if_still_following_a": 10
    },
    "birds->rabbit": {
     "a_in_window1": 10,
     "b_in_window1": 0,
-    "a_in_window2": 7,
-    "b_in_window2": 0
+    "a_in_window2": 3,
+    "b_in_window2": 7,
+    "a_in_window2_if_still_following_a": 10
    }
   },
   "session_isolation": {
    "other_session_unchanged": true
   }
  },
- "method": "Runs the API in-process on the full artifacts (data/artifacts) with the online trainer OFF, so the\nmodel is frozen and every effect measured comes from live session state. It follows the app's\ncall pattern (frontend useFeed.ts): each displayed card is the head of a fresh\n`/recommend?mark_seen=false` ranking minus cards already shown; the session learns only from\nevents, and the script waits until the API has applied them before re-ranking.\n\nEngage = like + a view watched to the long-view mark, as the app reports it.\nSkip = a 0.5 s view (a quick skip).\nA topic is a video's primary tag, named as in the app (frontend/lib/photos.json). A seeded run\nstarts by engaging with the topic's most-exposed video, as if the viewer had just found it. The\nmatched control is a fresh session that skips everything, with no seed.\nWrites reports/personalization.json. No thresholds are applied (§7.2: measure first)."
+ "method": "Runs the API in-process on the full artifacts with the online trainer OFF. The artifacts are\ncopied without versions/, so the model is always the base model and every effect measured comes\nfrom live session state. It follows the app's call pattern (frontend useFeed.ts): each displayed\ncard is the head of a fresh `/recommend?mark_seen=false` ranking minus cards already shown; the\nsession learns only from events, and the script waits until the API has applied them before\nre-ranking.\n\nEngage = like + a view watched to the long-view mark, as the app reports it.\nSkip = a 0.5 s view (a quick skip).\nA topic is a video's primary tag, named as in the app (frontend/lib/photos.json). A seeded run\nstarts by engaging with the topic's most-exposed video, as if the viewer had just found it. The\nmatched control is a fresh session that skips everything, with no seed.\nWrites reports/personalization.json. No thresholds are applied (§7.2: measure first)."
 }

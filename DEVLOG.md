@@ -476,3 +476,46 @@ showed 0/12). The script now watches to the long-view mark, the same rule as the
 
 The baselines are near-ceiling on 1-topic follow tests. Proposed thresholds should come from
 spreads across more seeds and topics, not from these 9 runs.
+
+## REC-08 fixed: a new interest can now take over from an old one
+
+Phase 5 measured it: after 10 coffee cards, one kitten engagement, then only engaging kitten and
+skipping the rest, kitten showed 0 of the next 10 cards and coffee still filled 7–9. Cause: the
+live tag share was (positives − skips) / all positives, with no notion of order. Kitten sat at
+1/12 forever, because skips lowered coffee's numerator but not the denominator.
+
+Fix (serving only; offline training and the Results page are unchanged):
+- The session keeps its own tag signals in order (`s:{sid}:rt`: `+tag` per positive, `-tag` per
+  quick skip, newest first). Each counts `0.8**age`.
+- The share is divided by the tags still net positive, not by all positives. As skips wear coffee
+  down, kitten takes its share.
+- A persona's seeded counts keep their proportions but are scaled to the total live signals can
+  reach (1 / (1 − 0.8) = 5). At 140–220 seeded positives, live likes otherwise did nothing.
+- Tag candidates use the same share.
+
+Measured with `make personalization` on the base model (v0), old code against new:
+
+| | old | new |
+|---|---|---|
+| REC-08, B in window 2 (3 pairs) | 0, 0, 0 | 7, 8, 7 |
+| REC-08, A in window 2 | 9, 6, 7 | 3, 2, 3 |
+| Control: one B like, still following A: A in window 2 | 10, 10, 10 | 10, 10, 10 |
+| REC-04 / 05 / 06 | 45/45, 10s, 12s | unchanged |
+| REC-07, first other topic at card | 3–4 | 3 |
+
+Decay sweep (new normalization): 1.0 left REC-08 at 0; 0.9 gave B 5–6; 0.8 gave 7–8; 0.7 and
+0.6 gave 8–9 but REC-08 already passed at 0.8, and the faster the fade, the more one stray like
+weighs. **0.8 chosen.** The decay is per signal, not per second.
+
+Persona sessions (6 personas, seed + follow a topic for 10 cards): coffee went from 0–1/10 to
+9–10/10. Kitten and sunset are still 0/10 on personas, before and after. A small topic isn't
+retrieved for a persona's history vector, and adding candidates for the newest liked tag didn't
+change that, so that change was reverted. **Open gap**, not caused by this change.
+
+The baseline script now copies the artifacts without `versions/`. A running dev server's online
+trainer was publishing new versions into `data/artifacts` during these runs (v1009 → v1086), so the
+script was silently measuring whatever was latest. It now always measures the base model.
+`test_quick_skips_cancel_likes_for_a_tag` was updated: under recency, two recent skips outweigh
+two older likes (below neutral, not exactly 0). New tests: `test_recent_positives_outweigh_older_
+ones_in_tag_share` and `test_persona_seed_keeps_its_shares_but_cannot_drown_a_live_like` (both
+fail on the old code). Backend 72 tests, browser 49/49.

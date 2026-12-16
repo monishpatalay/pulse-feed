@@ -94,7 +94,9 @@ def test_quick_skips_cancel_likes_for_a_tag():
         st = await store.get("d")
         assert st.tag_skip == {3: 2, 1: 1}
         share = st.counters(np.array([3, 1, 2]))[:, 3]
-        assert share.tolist() == [0.0, -0.5, 0.0]  # tag 3 cancelled, tag 1 below neutral
+        # Recency-weighted: two recent skips outweigh two older likes (tag 3 goes below neutral),
+        # a tag only skipped is at the floor, an untouched tag stays neutral.
+        assert share[0] < 0 and share[1] == -1.0 and share[2] == 0.0
 
     asyncio.run(run())
 
@@ -171,3 +173,37 @@ def test_rate_counter_window():
     for ms in range(1, 101):
         lt.observe(float(ms))
     assert lt.percentiles()["p95"] >= 95 and time.time() > 0
+
+
+def test_recent_positives_outweigh_older_ones_in_tag_share():
+    """REC-08: same counts, different order. A tag liked just now must count for more than the
+    same tag liked before a long run of another, or a new interest can never surface."""
+
+    async def run():
+        store = StateStore(FakeAsyncRedis(decode_responses=True), history_len=4)
+        tables = _tables()  # primary tag = item % 4 + 1: 2, 6, 10, 14 -> tag 3; 0 -> tag 1
+        run_on_3 = [2, 6, 10, 14]
+        for sid, order in (("new", [*run_on_3, 0]), ("old", [0, *run_on_3])):
+            await store.create_session(sid, None)
+            evs = [_event(session_id=sid, video_id=v, type="like") for v in order]
+            await store.apply(evs, tables)
+        new, old = (await store.get("new")), (await store.get("old"))
+        assert new.tag_pos == old.tag_pos == {3: 4, 1: 1}
+        share_new, share_old = new.counters(np.array([1]))[0, 3], old.counters(np.array([1]))[0, 3]
+        assert share_new > share_old
+
+    asyncio.run(run())
+
+
+def test_persona_seed_keeps_its_shares_but_cannot_drown_a_live_like():
+    async def run():
+        store = StateStore(FakeAsyncRedis(decode_responses=True), history_len=4)
+        persona = Persona(7, "p", [1], 400, 300, 200, {"1": 150, "2": 50}, [(1, 1.0)])
+        await store.create_session("p", persona)
+        st = await store.get("p")
+        assert st.counters(np.array([1, 2]))[:, 3].tolist() == [0.75, 0.25]  # seed proportions
+        await store.apply([_event(session_id="p", video_id=2, type="like")], _tables())  # tag 3
+        share3 = (await store.get("p")).counters(np.array([3]))[0, 3]
+        assert share3 > 0.1  # counted as 1 of 201 positives this was 0.005
+
+    asyncio.run(run())

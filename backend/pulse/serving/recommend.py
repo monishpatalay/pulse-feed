@@ -30,13 +30,13 @@ class Recommender:
     def _tag_candidates(
         self, model: ServingModel, uvec: np.ndarray, state: UserState, seen: np.ndarray
     ) -> tuple[np.ndarray, np.ndarray]:
-        """Best unseen videos of the tags this session currently likes (net of skips).
+        """Best unseen videos of the tags this session currently likes (live tag share).
 
         FAISS returns the top-N for the user vector, which a new viewer's popularity prior
         dominates; a small tag's videos never make that cut, so the live tag bonus would have
         nothing to boost. Scores are the same inner product FAISS uses."""
-        net = {t: n - state.tag_skip.get(t, 0) for t, n in state.tag_pos.items()}
-        seeds = sorted((t for t, v in net.items() if v > 0), key=lambda t: -net[t])[:TAG_SEEDS]
+        share = state.tag_share()
+        seeds = sorted((t for t, v in share.items() if v > 0), key=lambda t: -share[t])[:TAG_SEEDS]
         ids, sims = [], []
         for t in seeds:
             items = self._by_tag.get(t, np.empty(0, np.int64))

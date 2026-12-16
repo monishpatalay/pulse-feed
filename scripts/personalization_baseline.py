@@ -2,11 +2,12 @@
 
     cd backend && uv run python ../scripts/personalization_baseline.py
 
-Runs the API in-process on the full artifacts (data/artifacts) with the online trainer OFF, so the
-model is frozen and every effect measured comes from live session state. It follows the app's
-call pattern (frontend useFeed.ts): each displayed card is the head of a fresh
-`/recommend?mark_seen=false` ranking minus cards already shown; the session learns only from
-events, and the script waits until the API has applied them before re-ranking.
+Runs the API in-process on the full artifacts with the online trainer OFF. The artifacts are
+copied without versions/, so the model is always the base model and every effect measured comes
+from live session state. It follows the app's call pattern (frontend useFeed.ts): each displayed
+card is the head of a fresh `/recommend?mark_seen=false` ranking minus cards already shown; the
+session learns only from events, and the script waits until the API has applied them before
+re-ranking.
 
 Engage = like + a view watched to the long-view mark, as the app reports it.
 Skip = a 0.5 s view (a quick skip).
@@ -16,8 +17,11 @@ matched control is a fresh session that skips everything, with no seed.
 Writes reports/personalization.json. No thresholds are applied (§7.2: measure first).
 """
 
+import atexit
 import json
 import os
+import shutil
+import tempfile
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -25,7 +29,14 @@ from pathlib import Path
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
+# A copy without versions/: always the base model, whatever an online trainer has published since.
+TMP = Path(tempfile.mkdtemp(prefix="pulse-personalization-"))
+atexit.register(shutil.rmtree, TMP, ignore_errors=True)
+shutil.copytree(
+    ROOT / "data/artifacts", TMP / "artifacts", ignore=shutil.ignore_patterns("versions")
+)
 os.environ.update(
+    PULSE_ARTIFACTS_DIR=str(TMP / "artifacts"),
     PULSE_RUN_TRAINER="false", PULSE_REPLAY_SPEED="0", PULSE_RATE_LIMIT_PER_MIN="0",
     PULSE_SESSION_LIMIT_PER_MIN="0", PULSE_SESSION_LIMIT_GLOBAL_PER_MIN="0",
 )  # fmt: skip
@@ -150,9 +161,16 @@ def main() -> None:
             w1 = f.advance(10, follow(a))
             f.act(seed(b), "engage")
             w2 = f.advance(10, follow(b))
+            # Control for the opposite failure: one stray B like must not take over a viewer who
+            # keeps following A.
+            g = seeded(a)
+            g.advance(10, follow(a))
+            g.act(seed(b), "engage")
+            stay = g.advance(10, follow(a))
             ex["REC-08_preference_switch"][f"{a}->{b}"] = {
                 "a_in_window1": w1.count(a), "b_in_window1": w1.count(b),
                 "a_in_window2": w2.count(a), "b_in_window2": w2.count(b),
+                "a_in_window2_if_still_following_a": stay.count(a),
             }  # fmt: skip
 
         # Session isolation under a frozen model: B's ranking is unchanged after A engages.
