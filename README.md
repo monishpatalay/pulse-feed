@@ -90,6 +90,8 @@ flowchart LR
 ```bash
 brew install libomp                 # macOS only (LightGBM's OpenMP)
 make setup data train eval test     # dataset is 47 MB; training takes well under a minute on an M4
+npm run dev                         # API + feed together; also prints the phone URL (same Wi-Fi)
+# or separately:
 make serve                          # API on :8000, in-process online trainer
 make web                            # feed on http://localhost:3000
 ```
