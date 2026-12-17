@@ -557,3 +557,17 @@ Vercel did not detect Next.js on the first deploy (`frontend/vercel.json` now pi
 Checked live: session + /recommend work, CORS allows the Vercel origins and rejects others, and
 the feed, System and Results pages load in a browser with no console errors. Still unverified:
 `PULSE_PROXY_HOPS=1` against Cloud Run's X-Forwarded-For.
+
+## Fix: spamming L broke the page layout
+
+Reported on the live site: pressing L repeatedly made the page jump. Two causes. A held L
+auto-repeats about 30 times a second, and each repeat toggled like/unlike and sent an event. And
+each like/unlike adds or removes a row in "what you just told it"; a removed row faded out over
+0.45 s while still taking up space, so fast toggles stacked fading rows. Measured on the live site
+at 1280x720: 45 presses 33 ms apart grew the list to 23 rows (844 px), and the page, which centers
+its tallest column, moved the phone down 195 px. Fixes: L and W ignore `e.repeat`; the list uses
+`AnimatePresence mode="popLayout"`, so a fading row leaves the layout at once. Regression tests
+(both failed before the fix): LIKE-06 (holding L sends one like; a fresh press still unlikes) and
+LIKE-07 (a 45-press burst at 1280x720 moves the phone by less than 1 px; 45 events arrive). At
+1440x900, the suite's default, there is room for the panel to grow, so LIKE-07 pins 1280x720.
+Browser suite 51/51.

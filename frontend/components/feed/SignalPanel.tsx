@@ -61,13 +61,15 @@ export function SignalPanel({ feed }: { feed: FeedState }) {
 
       <div>
         <h2 className="eyebrow">what you just told it</h2>
-        <ol data-testid="event-log" className="mt-2">
+        <ol data-testid="event-log" className="relative mt-2">
           {log.length === 0 && (
             <li className="serif py-2 text-[20px] leading-tight text-muted italic">
               Swipe to begin. Linger on what you like.
             </li>
           )}
-          <AnimatePresence initial={false}>
+          {/* popLayout: a fading row leaves the flow at once, so fast toggles can't stack rows
+              and push the page. */}
+          <AnimatePresence initial={false} mode="popLayout">
             {log.slice(0, 6).map((e) => (
               <motion.li
                 key={e.id}

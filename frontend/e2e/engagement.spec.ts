@@ -92,6 +92,50 @@ test("LIKE-01, 02, 05, SIG-06: heart and L like and unlike; each sends one event
   expect(feed.events.every((e) => e.video_id === feed.first)).toBe(true);
 });
 
+test("LIKE-06: holding L likes once; the key's auto-repeat is ignored", async ({ page }) => {
+  const feed = await openFeed(page);
+  for (let i = 0; i < 10; i++) await page.keyboard.down("l"); // downs after the first are repeats
+  await page.keyboard.up("l");
+  await page.keyboard.press("l"); // positive control: a fresh press still toggles
+  await page.keyboard.press("j"); // sentinel: sent after everything above
+  await nextCard(page, feed.first);
+  await expect.poll(() => feed.events.length).toBeGreaterThanOrEqual(3);
+  expect(feed.events.map((e) => e.type)).toEqual(["like", "unlike", "view"]);
+});
+
+// A 1280x720 laptop: the phone fills the height, so a taller signal panel moves the page.
+test.describe(() => {
+  test.use({ viewport: { width: 1280, height: 720 } });
+
+  test("LIKE-07: rapid L presses keep the page still; fading log rows take no space", async ({
+    page,
+  }) => {
+    const feed = await openFeed(page);
+    // 45 presses (a 1.5 s burst) fire inside the page 33 ms apart, so CI round trips can't
+    // space them out; every frame meanwhile records how far the phone has moved.
+    const shift = await page.evaluate(async () => {
+      const card = document.querySelector('[data-testid="video-card"]')!;
+      const y0 = card.getBoundingClientRect().y;
+      let max = 0;
+      const sample = async (ms: number) => {
+        for (const t0 = performance.now(); performance.now() - t0 < ms;) {
+          await new Promise(requestAnimationFrame);
+          max = Math.max(max, Math.abs(card.getBoundingClientRect().y - y0));
+        }
+      };
+      for (let i = 0; i < 45; i++) {
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "l" }));
+        await sample(33);
+      }
+      await sample(600);
+      return max;
+    });
+    await expect.poll(() => feed.events.length).toBe(45); // positive control: the burst happened
+    await expect(likeButton(page)).toHaveAttribute("aria-pressed", "true");
+    expect(shift).toBeLessThan(1);
+  });
+});
+
 test("LIKE-03, 04: double-click likes; double-clicking a liked card keeps it liked, no new event", async ({
   page,
 }) => {

@@ -290,6 +290,7 @@ export function useFeed() {
   }, []);
 
   useEffect(() => {
+    // L and W ignore auto-repeat: a held key fires ~30 times a second, a strobe for a toggle.
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLSelectElement || e.metaKey || e.ctrlKey) return;
       if (["ArrowDown", "j", " "].includes(e.key)) {
@@ -298,8 +299,8 @@ export function useFeed() {
       } else if (["ArrowUp", "k"].includes(e.key)) {
         e.preventDefault();
         prev();
-      } else if (e.key === "l") toggleLike();
-      else if (e.key === "w") toggleWhy();
+      } else if (e.key === "l" && !e.repeat) toggleLike();
+      else if (e.key === "w" && !e.repeat) toggleWhy();
       else if (e.key === "Escape") closeWhy();
     };
     window.addEventListener("keydown", onKey);
