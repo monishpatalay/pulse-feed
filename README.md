@@ -117,12 +117,19 @@ make web                            # feed on http://localhost:3000
 Configuration is set through environment variables with the `PULSE_` prefix; see
 [.env.example](.env.example).
 
-## Deploy (free tiers)
+## Deploy
 
-- Backend: `HF_SPACE=<user>/pulse-feed-api ./scripts/deploy_hf.sh` builds a Hugging Face Docker
-  Space. It runs the API, the in-memory bus, the online trainer and replay traffic in one process.
-- Frontend: `API_URL=https://<user>-pulse-feed-api.hf.space ./scripts/deploy_vercel.sh`.
-- Both need your own logins (`hf auth login`, `vercel login`).
+Live: **https://pulse-feed-weld.vercel.app** (backend on Cloud Run; the first visit after a quiet
+spell waits a few seconds for the backend to start).
+
+- Backend: `GCP_PROJECT=<project-id> ./scripts/deploy_cloudrun.sh` builds the image with Cloud
+  Build and deploys one Cloud Run instance (2 GiB, scales to zero, max 1 instance because state,
+  bus and online model live in process memory). It runs the API, the in-memory bus, the online
+  trainer and replay traffic in one process. Then set
+  `PULSE_CORS_ORIGINS=["https://<your-app>.vercel.app"]` on the service.
+- Frontend: `API_URL=<backend URL> ./scripts/deploy_vercel.sh`.
+- Needs your own logins (`gcloud auth login` with a billing-linked project, `vercel login`).
+- `scripts/deploy_hf.sh` targets a Hugging Face Docker Space, which now needs HF PRO.
 
 ## Limitations
 

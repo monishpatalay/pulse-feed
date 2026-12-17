@@ -25,6 +25,6 @@ pinned: false
 Backend for Pulse Feed (real-time short-video recommender on KuaiRand-Pure).
 MD
 
-hf repo create "$HF_SPACE" --repo-type space --space_sdk docker --exist-ok
+hf repos create "$HF_SPACE" --repo-type space --space-sdk docker --public --exist-ok
 hf upload "$HF_SPACE" "$STAGE" . --repo-type space --commit-message "deploy $(git -C "$ROOT" rev-parse --short HEAD)"
 echo "API: https://${HF_SPACE/\//-}.hf.space  (set PULSE_CORS_ORIGINS in the Space settings to your Vercel URL)"

@@ -542,3 +542,18 @@ server had piled up 1,336 files (12 GB) in about a day. The hosted defaults (tra
 day. `publish_version` now keeps the newest 5 (`KEEP_VERSIONS`), about 50 s of margin for an API
 that has read `LATEST` but not yet loaded the file. Test: `test_publishing_keeps_only_the_newest_
 versions`. README now has screenshots (docs/), taken from the app running on the full model.
+
+## Deployed: Cloud Run + Vercel
+
+Hugging Face refused to create the Docker Space (402: Docker Spaces on free CPU now need PRO), so
+the backend went to Google Cloud Run: `scripts/deploy_cloudrun.sh`, built remotely by Cloud Build,
+2 GiB, `--max-instances 1` (state is in process memory), scale to zero to stay in the free tier.
+Costs of that choice: after an idle spell the instance stops, so the model and sessions reset to
+the base model, and with request-based CPU the online trainer only runs while requests are open
+(someone swiping, or the dashboard's SSE stream). A new project's build account had no permissions;
+it needed `roles/run.builder`. Cloud Run's front end answers `/healthz` itself (paths ending in
+`z` are reserved), so the hosted health check is not reachable there; the app never calls it.
+Vercel did not detect Next.js on the first deploy (`frontend/vercel.json` now pins it).
+Checked live: session + /recommend work, CORS allows the Vercel origins and rejects others, and
+the feed, System and Results pages load in a browser with no console errors. Still unverified:
+`PULSE_PROXY_HOPS=1` against Cloud Run's X-Forwarded-For.
