@@ -596,3 +596,6 @@ step was tried first; it let enough page time pass while waiting that a short ca
 long-view mark. Proof: with a 3 s real stall injected at each test's timing-sensitive moment, all
 three pass frozen and all three fail on the real clock. I also missed these failures for several
 pushes because I didn't check CI after each one.
+The first CI re-run of that fix failed QUE-06 on a different cause: `a` was null. `cardId` waited
+for a settled card, then read it a second time to return it; a one-pixel change between the two
+reads made the second one null. It now returns the value the successful look saw.

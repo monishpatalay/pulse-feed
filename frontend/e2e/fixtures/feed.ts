@@ -51,8 +51,10 @@ export async function cardId(page: Page): Promise<number> {
       return Number(cards[0].getAttribute("aria-label")!.match(/Video (\d+)/)![1]);
     });
   };
-  await expect.poll(read, pollOpts(page)).not.toBeNull();
-  return (await read())!;
+  // Return what the successful look saw: a second read can land mid-change and see no card.
+  let id: number | null = null;
+  await expect.poll(async () => (id = await read()), pollOpts(page)).not.toBeNull();
+  return id!;
 }
 
 /** Waits until a single, different card is on screen and returns its id. */
