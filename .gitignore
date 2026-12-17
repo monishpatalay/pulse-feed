@@ -8,3 +8,7 @@ __pycache__/
 node_modules/
 .next/
 .DS_Store
+
+# Local test-plan notes, kept out of the repo
+codex_test.md
+claude_codex_test.md
