@@ -130,7 +130,10 @@ test.describe(() => {
       await sample(600);
       return max;
     });
-    await expect.poll(() => feed.events.length).toBe(45); // positive control: the burst happened
+    // Positive control: the burst happened. Only likes count: a slow runner can pass the card's
+    // long-view mark meanwhile and send a view too.
+    const likes = () => feed.events.filter((e) => e.type === "like" || e.type === "unlike");
+    await expect.poll(() => likes().length).toBe(45);
     await expect(likeButton(page)).toHaveAttribute("aria-pressed", "true");
     expect(shift).toBeLessThan(1);
   });
