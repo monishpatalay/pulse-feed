@@ -1,5 +1,7 @@
 # Pulse Feed
 
+**Live demo: [pulse-feed.monishpatalay.dev](https://pulse-feed.monishpatalay.dev/)**
+
 A real-time short-video recommender: a swipeable "For You" feed whose next cards change within
 milliseconds of a swipe, and whose model keeps learning from the event stream. It is trained and
 evaluated on [KuaiRand-Pure](https://kuairand.com/) (27K users, 7.6K videos, 2.6M interactions)
@@ -119,14 +121,16 @@ Configuration is set through environment variables with the `PULSE_` prefix; see
 
 ## Deploy
 
-Live: **https://pulse-feed-weld.vercel.app** (backend on Cloud Run; the first visit after a quiet
-spell waits a few seconds for the backend to start).
+Live: **[pulse-feed.monishpatalay.dev](https://pulse-feed.monishpatalay.dev/)** (frontend on
+Vercel, backend on Cloud Run; the first visit after a quiet spell waits a few seconds for the
+backend to start).
 
 - Backend: `GCP_PROJECT=<project-id> ./scripts/deploy_cloudrun.sh` builds the image with Cloud
   Build and deploys one Cloud Run instance (2 GiB, scales to zero, max 1 instance because state,
   bus and online model live in process memory). It runs the API, the in-memory bus, the online
   trainer and replay traffic in one process. Then set
-  `PULSE_CORS_ORIGINS=["https://<your-app>.vercel.app"]` on the service.
+  `PULSE_CORS_ORIGINS=["https://<your-domain>", "https://<your-app>.vercel.app"]` on the
+  service, listing every origin the site is served from.
 - Frontend: `API_URL=<backend URL> ./scripts/deploy_vercel.sh`.
 - Needs your own logins (`gcloud auth login` with a billing-linked project, `vercel login`).
 - `scripts/deploy_hf.sh` targets a Hugging Face Docker Space, which now needs HF PRO.
