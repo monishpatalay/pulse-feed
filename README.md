@@ -131,7 +131,8 @@ backend to start).
   trainer and replay traffic in one process. Then set
   `PULSE_CORS_ORIGINS=["https://<your-domain>", "https://<your-app>.vercel.app"]` on the
   service, listing every origin the site is served from.
-- Frontend: `API_URL=<backend URL> ./scripts/deploy_vercel.sh`.
+- Frontend: a Vercel project linked to this repo deploys every push to `main`. Project settings:
+  Root Directory `frontend`, and `NEXT_PUBLIC_API_URL=<backend URL>` for Production.
 - Needs your own logins (`gcloud auth login` with a billing-linked project, `vercel login`).
 - `scripts/deploy_hf.sh` targets a Hugging Face Docker Space, which now needs HF PRO.
 

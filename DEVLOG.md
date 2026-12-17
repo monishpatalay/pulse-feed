@@ -571,3 +571,14 @@ its tallest column, moved the phone down 195 px. Fixes: L and W ignore `e.repeat
 LIKE-07 (a 45-press burst at 1280x720 moves the phone by less than 1 px; 45 events arrive). At
 1440x900, the suite's default, there is room for the panel to grow, so LIKE-07 pins 1280x720.
 Browser suite 51/51.
+
+## Frontend now deploys from Git
+
+The Vercel project was linked to the GitHub repo, so each push started a Vercel build, and it
+failed: it built from the repo root, where there is no Next.js (`NEXT_NO_VERSION`). Set Root
+Directory to `frontend` and `NEXT_PUBLIC_API_URL` for Production (a Git build gets no
+`--build-env`; without it the site would call `localhost:8000`). `reports/` is committed and
+`prebuild` copies it in, since the build may read outside its root. With the root set, CLI deploys
+from `frontend/` fail ("Root Directory frontend does not exist"), so `scripts/deploy_vercel.sh` is
+gone; pushes to main deploy. Checked: commit 8facff3 rebuilt from Git, serves the domain, talks to
+Cloud Run, and the three pages load with no console errors.
