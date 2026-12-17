@@ -519,3 +519,17 @@ script was silently measuring whatever was latest. It now always measures the ba
 two older likes (below neutral, not exactly 0). New tests: `test_recent_positives_outweigh_older_
 ones_in_tag_share` and `test_persona_seed_keeps_its_shares_but_cannot_drown_a_live_like` (both
 fail on the old code). Backend 72 tests, browser 49/49.
+
+## CI: the wheel tests failed on the runner, not locally
+
+The first CI run of the new suite took 6 min 20 s for the frontend job (backend 55 s). 46 tests
+passed, and WHL-01, WHL-03 and WHL-04 failed: a flick moved 40 cards or none. The app tells wheel
+gestures apart by timing (250 ms of quiet = a new gesture). The helper sent each of a flick's 40
+events as one driver round trip, and on a loaded 2-core runner a round trip can take longer than
+250 ms. Measured locally at 6x CPU throttling: round-trip gaps reached 256 ms; events fired
+inside the page on its own timer peaked at 58 ms.
+
+The trackpad helpers (`wheelSeq`) now fire the events inside the page at the point a pointer
+resting on the card would hit. Real-input checks stay: WHL-01's mouse notch and page-scroll check,
+and WHL-05's steady mouse wheel. Mutation check: with the "new flick inside momentum" rule
+disabled, WHL-03 still fails (2 cards, not 12), as do WHL-01, 04 and 05.

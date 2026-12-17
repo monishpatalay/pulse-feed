@@ -1,6 +1,14 @@
 // Suite 04 (desktop): keys, buttons, wheel and trackpad, and the page scroll lock.
 import { expect, test, type Page } from "@playwright/test";
-import { cardId, cardIs, hoverCard, nextCard, openFeed, trackpadFlick } from "./fixtures/feed";
+import {
+  cardId,
+  cardIs,
+  hoverCard,
+  nextCard,
+  openFeed,
+  quickFlick,
+  trackpadFlick,
+} from "./fixtures/feed";
 
 const scrolled = (page: Page) =>
   page.evaluate(() => [window.scrollY, document.scrollingElement!.scrollTop]);
@@ -67,10 +75,7 @@ test("WHL-03: twelve quick flicks, each starting inside the last one's momentum,
   const feed = await openFeed(page);
   await hoverCard(page);
   for (let f = 0; f < 12; f++) {
-    for (let i = 0; i < 12; i++) {
-      await page.mouse.wheel(0, i < 3 ? 30 * (i + 1) : 90 * Math.exp(-(i - 3) / 4));
-      await page.waitForTimeout(30); // input pacing
-    }
+    await quickFlick(page);
   }
   await expect.poll(() => feed.events.length).toBe(12);
   expect(new Set(feed.events.map((e) => e.video_id)).size).toBe(12);
@@ -113,7 +118,7 @@ test("UI-03, 04: the feed locks page scroll; Results scrolls again after leaving
 test("WHL-04: sixty flicks through a large (mocked) feed never stall, repeat or empty it", async ({
   page,
 }) => {
-  test.setTimeout(120_000); // 60 flicks of real input timing take ~50 s
+  test.setTimeout(120_000); // 60 flicks at real input timing take ~25 s
   let n = 0;
   const posted: number[] = [];
   await page.route(/\/personas$/, (r) => r.fulfill({ json: [] }));
@@ -146,10 +151,7 @@ test("WHL-04: sixty flicks through a large (mocked) feed never stall, repeat or 
   await cardId(page);
   await hoverCard(page);
   for (let f = 0; f < 60; f++) {
-    for (let i = 0; i < 12; i++) {
-      await page.mouse.wheel(0, i < 3 ? 30 * (i + 1) : 90 * Math.exp(-(i - 3) / 4));
-      await page.waitForTimeout(30); // input pacing
-    }
+    await quickFlick(page);
   }
   await expect.poll(() => posted.length).toBeGreaterThanOrEqual(55);
   expect(new Set(posted).size).toBe(posted.length); // no card shown twice

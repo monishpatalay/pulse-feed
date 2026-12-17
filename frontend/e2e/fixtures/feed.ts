@@ -75,13 +75,42 @@ export async function openFeed(page: Page) {
 
 export const likeButton = (page: Page) => page.getByRole("button", { name: /^Like/ });
 
-/** One trackpad flick: rises to a peak, then decaying momentum over ~1 s. */
-export async function trackpadFlick(page: Page, dir: 1 | -1) {
-  for (let i = 0; i < 40; i++) {
-    await page.mouse.wheel(0, dir * Math.max(2, 60 * Math.exp(-i / 8)));
-    await page.waitForTimeout(30); // input pacing, not a readiness wait
+/** Wheel events 30 ms apart, fired inside the page at the point a pointer resting on the card
+ * would hit (where the OS would send them). The app tells gestures apart by timing (250 ms of quiet
+ * = a new one), and one driver round trip per event took over 250 ms on a loaded CI runner: one
+ * flick then read as many. In-page timing keeps the gaps real (max 58 ms at 6x CPU throttling). */
+const pointer = new WeakMap<Page, { x: number; y: number }>();
+export async function wheelSeq(page: Page, deltas: number[]) {
+  if (!pointer.has(page)) {
+    await cardId(page); // settled, so its center is the frame's center (the frame never moves)
+    const b = (await page.getByTestId("video-card").boundingBox())!;
+    pointer.set(page, { x: b.x + b.width / 2, y: b.y + b.height / 2 });
   }
+  await page.evaluate(
+    async ({ ds, x, y }) => {
+      for (const d of ds) {
+        const at = document.elementFromPoint(x, y)!;
+        at.dispatchEvent(new WheelEvent("wheel", { deltaY: d, bubbles: true, cancelable: true }));
+        await new Promise((done) => setTimeout(done, 30)); // input pacing, not a readiness wait
+      }
+    },
+    { ds: deltas, ...pointer.get(page)! },
+  );
 }
+
+/** One trackpad flick: a push and a decaying momentum tail. */
+export const trackpadFlick = (page: Page, dir: 1 | -1) =>
+  wheelSeq(
+    page,
+    Array.from({ length: 40 }, (_, i) => dir * Math.max(2, 60 * Math.exp(-i / 8))),
+  );
+
+/** A quick flick that ramps up, for flicks that start inside the last one's momentum. */
+export const quickFlick = (page: Page) =>
+  wheelSeq(
+    page,
+    Array.from({ length: 12 }, (_, i) => (i < 3 ? 30 * (i + 1) : 90 * Math.exp(-(i - 3) / 4))),
+  );
 
 export async function hoverCard(page: Page) {
   await cardId(page);
