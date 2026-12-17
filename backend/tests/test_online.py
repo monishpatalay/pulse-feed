@@ -61,3 +61,22 @@ def test_one_example_batch_reports_no_loss_not_nan(cfg):
     stats = up.update(ex.take(np.arange(1)), now_ms=0)
     assert stats.loss is None
     json.dumps({"loss": stats.loss}, allow_nan=False)
+
+
+def test_publishing_keeps_only_the_newest_versions(tmp_path):
+    """Each version is ~9 MB and the hosted trainer publishes about every 10 s: without pruning
+    the disk fills in hours (12 GB had piled up locally)."""
+    from pulse.models.tower_np import NumpyTower
+    from pulse.online.versions import KEEP_VERSIONS, load_version, publish_version, read_latest
+
+    z = np.zeros((2, 2), np.float32)
+    tower = NumpyTower(
+        user_id_emb=z, user_cat_emb=z, cat_offsets=np.zeros(1, np.int64), item_vecs=z,
+        w1=z, b1=z[0], w2=z, b2=z[0],
+    )  # fmt: skip
+    for _ in range(KEEP_VERSIONS + 3):
+        last = publish_version(tmp_path, tower, {})
+    files = sorted(p.name for p in (tmp_path / "versions").glob("tower_v*.npz"))
+    assert len(files) == KEEP_VERSIONS
+    assert f"tower_v{last}.npz" in files and "tower_v1.npz" not in files
+    assert load_version(tmp_path, read_latest(tmp_path)).version == last

@@ -6,6 +6,15 @@ evaluated on [KuaiRand-Pure](https://kuairand.com/) (27K users, 7.6K videos, 2.6
 and runs on a laptop CPU. Spec: [PRD.md](PRD.md). Decisions and trade-offs:
 [DEVLOG.md](DEVLOG.md).
 
+![The feed: a new viewer after three likes. The right panel shows the events just sent and the live taste the server re-ranks with.](docs/feed.jpg)
+
+| System: events in, model out | Results: measured on the random-exposure log |
+|---|---|
+| ![Live dashboard: event rate, online model v2 after two hot swaps, /recommend p50/p95/p99](docs/dashboard.jpg) | ![Results page: retrieval recall with 95% CIs](docs/results.jpg) |
+
+Screenshots of the app running locally on the full model, with the online trainer and replay
+traffic on (the hosted defaults).
+
 ## Results
 
 Every number below is written by a script into [`reports/`](reports/) and copied into this table
@@ -102,7 +111,8 @@ make web                            # feed on http://localhost:3000
 | `make loadtest` | starts its own API and drives it with 32 simulated users → `reports/loadtest.json` |
 | `make up` · `make replay` | starts Redpanda + Redis, then streams the held-out log into Kafka |
 | `docker compose --profile app up --build` | runs the full stack: api, trainer and replay over Redpanda + Redis |
-| `make lint test e2e` | ruff, eslint, prettier, pytest (fixture data), Playwright smoke test |
+| `make personalization` | measures how fast the visible feed follows, holds and switches topics → `reports/personalization.json` |
+| `make lint test e2e` | ruff, eslint, prettier, pytest (fixture data), Playwright suite against a fixture-trained API |
 
 Configuration is set through environment variables with the `PULSE_` prefix; see
 [.env.example](.env.example).

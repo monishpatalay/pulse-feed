@@ -533,3 +533,12 @@ The trackpad helpers (`wheelSeq`) now fire the events inside the page at the poi
 resting on the card would hit. Real-input checks stay: WHL-01's mouse notch and page-scroll check,
 and WHL-05's steady mouse wheel. Mutation check: with the "new flick inside momentum" rule
 disabled, WHL-03 still fails (2 cards, not 12), as do WHL-01, 04 and 05.
+
+## Deploy check: model versions were never deleted
+
+Each published version is a 9.3 MB `tower_v{n}.npz`, and nothing removed old ones. A local dev
+server had piled up 1,336 files (12 GB) in about a day. The hosted defaults (trainer on, replay at
+120×) publish about every 10 s, roughly 3 GB an hour, which would fill a free Space's disk within a
+day. `publish_version` now keeps the newest 5 (`KEEP_VERSIONS`), about 50 s of margin for an API
+that has read `LATEST` but not yet loaded the file. Test: `test_publishing_keeps_only_the_newest_
+versions`. README now has screenshots (docs/), taken from the app running on the full model.

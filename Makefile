@@ -57,7 +57,7 @@ serve: ## API on :8000 with the in-process online trainer
 replay: ## Replay the held-out log into Redpanda (needs `make up` and an API with PULSE_BUS_URL=kafka://localhost:19092)
 	$(UV) python -m pulse.stream.replay --bus kafka://localhost:19092 --speed 600
 
-e2e: ## Frontend smoke test (Playwright, API mocked)
+e2e: ## Playwright suite against a fixture-trained API (builds the app; ~3 min)
 	cd frontend && pnpm test:e2e
 
 fixture: ## Regenerate the synthetic test fixture
