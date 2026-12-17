@@ -1,6 +1,6 @@
 // Suite 04 (touch) and WHY-11/12 on an iPhone-sized Chromium, with real CDP touch events.
 import { expect, test, type CDPSession, type Page } from "@playwright/test";
-import { cardIs, likeButton, nextCard, openFeed } from "./fixtures/feed";
+import { cardIs, freezeClock, likeButton, nextCard, openFeed, pass } from "./fixtures/feed";
 
 async function swipe(page: Page, cdp: CDPSession, fromY: number, toY: number, x = 180) {
   const steps = 8;
@@ -11,7 +11,7 @@ async function swipe(page: Page, cdp: CDPSession, fromY: number, toY: number, x 
   for (let i = 1; i <= steps; i++) {
     const y = fromY + ((toY - fromY) * i) / steps;
     await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y }] });
-    await page.waitForTimeout(16); // one frame per move: input pacing
+    await pass(page, 16); // one frame per move: input pacing
   }
   await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
 }
@@ -21,6 +21,7 @@ const scrollY = (page: Page) => page.evaluate(() => window.scrollY);
 test("TCH-01, 02, 06, 07: swipe up = next, down = back, first card stays; the page never scrolls", async ({
   page,
 }) => {
+  await freezeClock(page); // the revisit of the first card must be quick on any runner
   const feed = await openFeed(page);
   const cdp = await page.context().newCDPSession(page);
   const h = page.viewportSize()!.height;

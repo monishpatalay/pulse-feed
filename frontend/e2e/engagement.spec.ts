@@ -1,7 +1,7 @@
 // Suites 05, 06, 09: watch-time events, like/unlike, and the Why? sheet (real API).
 import { expect, test } from "@playwright/test";
 import { nameTags } from "../lib/api";
-import { cardId, likeButton, nextCard, openFeed } from "./fixtures/feed";
+import { cardId, freezeClock, likeButton, nextCard, openFeed } from "./fixtures/feed";
 
 const SKIP_BELOW_MS = 1500;
 const markFor = (durationS: number) => Math.max(1500, Math.min(5000, 0.7 * durationS * 1000));
@@ -9,17 +9,19 @@ const markFor = (durationS: number) => Math.max(1500, Math.min(5000, 0.7 * durat
 test("EVT-01, 07: a quick swipe sends one skip-length view with the right session, video and time", async ({
   page,
 }) => {
+  await freezeClock(page); // "quick" must not depend on the runner's speed
   const feed = await openFeed(page);
   const sid = feed.recommends[0].searchParams.get("session_id");
-  const before = Date.now();
+  const pageNow = () => page.evaluate(() => Date.now());
+  const before = await pageNow();
   await page.keyboard.press("j");
   await nextCard(page, feed.first);
   await expect.poll(() => feed.events.length).toBe(1);
   const [e] = feed.events;
   expect(e).toMatchObject({ session_id: sid, video_id: feed.first, type: "view" });
   expect(e.watch_ms).toBeLessThan(SKIP_BELOW_MS);
-  expect(e.ts).toBeGreaterThanOrEqual(before - 1000);
-  expect(e.ts).toBeLessThanOrEqual(Date.now());
+  expect(e.ts).toBeGreaterThanOrEqual(before);
+  expect(e.ts).toBeLessThanOrEqual(await pageNow());
 });
 
 test("EVT-02: watching past the skip mark but short of a long view sends an ordinary view", async ({

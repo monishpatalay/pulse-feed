@@ -582,3 +582,17 @@ Directory to `frontend` and `NEXT_PUBLIC_API_URL` for Production (a Git build ge
 from `frontend/` fail ("Root Directory frontend does not exist"), so `scripts/deploy_vercel.sh` is
 gone; pushes to main deploy. Checked: commit 8facff3 rebuilt from Git, serves the domain, talks to
 Cloud Run, and the three pages load with no console errors.
+
+## CI flakes: dwell-time tests ran on the runner's clock
+
+6 of the last 11 CI runs failed, each on a test whose claim depends on how long a card stayed on
+screen: EVT-01 ("a quick swipe is a skip": CI measured 1,880 and 1,833 ms against the 1,500 ms
+skip mark), QUE-06 and TCH-01 ("flicking past a revisited card is not a skip": the revisit took
+over 1.5 s, so the app correctly sent a view). The app was right each time; the tests assumed a
+2-core runner acts faster than the skip mark. These three now freeze the page clock
+(`freezeClock`: `page.clock.install` + `pauseAt`). Page time then moves only when a helper steps
+it: the card waits step one 16 ms frame per look, the touch swipe one frame per move. A 100 ms
+step was tried first; it let enough page time pass while waiting that a short card reached its
+long-view mark. Proof: with a 3 s real stall injected at each test's timing-sensitive moment, all
+three pass frozen and all three fail on the real clock. I also missed these failures for several
+pushes because I didn't check CI after each one.

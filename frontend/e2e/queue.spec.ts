@@ -1,11 +1,12 @@
 // Suite 08: queue order, swipe-back, stale rankings and slow requests (real API + page.route).
 import { expect, test } from "@playwright/test";
 import type { Card } from "../lib/api";
-import { cardId, cardIs, nextCard, openFeed } from "./fixtures/feed";
+import { cardId, cardIs, freezeClock, nextCard, openFeed } from "./fixtures/feed";
 
 test("QUE-06..09: A→B→C→B→C keeps the order; back sends nothing; revisits aren't skips; a like keeps C next", async ({
   page,
 }) => {
+  await freezeClock(page); // the revisit of B must be quick on any runner
   const feed = await openFeed(page);
   const a = feed.first;
   await page.keyboard.press("j");

@@ -13,12 +13,34 @@ export type SentEvent = {
   ts: number;
 };
 
+// Pages whose clock is frozen (freezeClock): their time moves only when a helper steps it.
+const frozen = new WeakSet<Page>();
+const POLL_STEP_MS = 16; // page time a frozen-clock wait advances per look: one frame
+
+/** Freezes the page's clock before it loads. Watch time is page time, so a test whose claim
+ * depends on dwell ("a quick swipe is a skip") no longer depends on how fast the runner is: the
+ * waits below step the clock by fixed amounts instead. Call before openFeed. */
+export async function freezeClock(page: Page) {
+  const t0 = new Date("2026-01-01T00:00:00Z").getTime();
+  await page.clock.install({ time: t0 });
+  await page.clock.pauseAt(t0 + 1000);
+  frozen.add(page);
+}
+
+// A frozen page only moves when we look, so look often; real time between looks is irrelevant.
+const pollOpts = (page: Page) => (frozen.has(page) ? { intervals: [10], timeout: 30_000 } : {});
+
+/** Lets `ms` of page time pass: stepped on a frozen clock, waited out otherwise. */
+export const pass = (page: Page, ms: number) =>
+  frozen.has(page) ? page.clock.runFor(ms) : page.waitForTimeout(ms);
+
 /** The video id on screen, once exactly one card is shown and it has stopped moving. */
 export async function cardId(page: Page): Promise<number> {
   // One atomic read in the page: a card leaving or sliding in (~1 s) makes this null. A card's box
   // (for hover, wheel and touch) is only right once it sits flush with its frame.
-  const read = () =>
-    page.evaluate(() => {
+  const read = async () => {
+    if (frozen.has(page)) await page.clock.runFor(POLL_STEP_MS); // let the card animate
+    return page.evaluate(() => {
       const cards = document.querySelectorAll('[data-testid="video-card"]');
       if (cards.length !== 1) return null;
       const [c, f] = [
@@ -28,19 +50,20 @@ export async function cardId(page: Page): Promise<number> {
       if (Math.abs(c.top - f.top) > 1 || Math.abs(c.height - f.height) > 1) return null;
       return Number(cards[0].getAttribute("aria-label")!.match(/Video (\d+)/)![1]);
     });
-  await expect.poll(read).not.toBeNull();
+  };
+  await expect.poll(read, pollOpts(page)).not.toBeNull();
   return (await read())!;
 }
 
 /** Waits until a single, different card is on screen and returns its id. */
 export async function nextCard(page: Page, from: number): Promise<number> {
-  await expect.poll(() => cardId(page)).not.toBe(from);
+  await expect.poll(() => cardId(page), pollOpts(page)).not.toBe(from);
   return cardId(page);
 }
 
 /** Waits for the card on screen to become `id`. */
 export async function cardIs(page: Page, id: number) {
-  await expect.poll(() => cardId(page)).toBe(id);
+  await expect.poll(() => cardId(page), pollOpts(page)).toBe(id);
 }
 
 /** Opens the feed and records every event batch the page posts. */
