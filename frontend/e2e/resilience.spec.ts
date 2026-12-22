@@ -6,9 +6,15 @@ import { API, cardId, nextCard, openFeed } from "./fixtures/feed";
 const offline = /swipes aren't reaching the server/;
 
 test("ERR-01: API down at load shows a clear message", async ({ page }) => {
+  await page.clock.install();
   await page.route(API, (r) => r.abort());
   await page.goto("/");
+  await expect(page.getByTestId("skeleton")).toContainText(/Tuning your feed/);
+  await page.clock.runFor(10_000);
+  await expect(page.getByText(/Waking up the model/)).toBeVisible();
+  await page.clock.runFor(60_000); // past the time a sleeping API gets to boot
   await expect(page.getByText(/Can't reach the API/)).toBeVisible();
+  await expect(page.getByTestId("skeleton")).toHaveCount(0);
   await expect(page.getByTestId("video-card")).toHaveCount(0);
 });
 
@@ -76,7 +82,7 @@ test("ERR-16: the photo service being down leaves a working feed without photos 
 test("ERR-11, QUE-13 (BUG-03): an empty first ranking is retried instead of loading forever", async ({
   page,
 }) => {
-  let empties = 1;
+  let empties = 2; // the first retry is immediate; the second waits 2 s, so the message is seen
   await page.route(/\/recommend\?/, (r) =>
     empties-- > 0 ? r.fulfill({ json: [] }) : r.continue(),
   );
@@ -123,4 +129,29 @@ test("ERR-14, STA-05 (BUG-06): an expired session is replaced and the feed carri
   await nextCard(page, b);
   await expect.poll(() => feed.events.filter((e) => e.session_id === fresh).length).toBe(2);
   await expect(page.getByRole("status")).toHaveCount(0);
+});
+
+// Cloud Run drops requests that wait over ~10 s for a booting instance, with a 500 that has no
+// CORS headers: a network error to the browser, and a closed stream to EventSource.
+test("ERR-17: requests dropped while the API boots are retried until the feed loads", async ({
+  page,
+}) => {
+  const drops = { personas: 1, session: 2 };
+  await page.route(/\/(personas|session)$/, (r) => {
+    const name = r.request().url().endsWith("/session") ? "session" : "personas";
+    return drops[name]-- > 0 ? r.abort() : r.continue();
+  });
+  await page.goto("/");
+  await expect(page.getByTestId("video-card")).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole("status")).toHaveCount(0);
+  await expect.poll(() => page.getByTestId("persona").locator("option").count()).toBeGreaterThan(1);
+});
+
+test("ERR-18: the dashboard reopens a stream dropped while the API boots", async ({ page }) => {
+  let drops = 1;
+  await page.route(/\/metrics\/stream$/, (r) =>
+    drops-- > 0 ? r.fulfill({ status: 500, body: "no instance" }) : r.continue(),
+  );
+  await page.goto("/dashboard");
+  await expect(page.getByTestId("stream-status")).toHaveText("live", { timeout: 15_000 });
 });

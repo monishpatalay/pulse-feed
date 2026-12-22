@@ -3,7 +3,7 @@
 import { motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
-import { API_URL, type Metrics } from "@/lib/api";
+import { API_URL, WAKE_RETRY_MS, type Metrics } from "@/lib/api";
 import { Flow } from "./Flow";
 import { Sparkline } from "./Sparkline";
 
@@ -52,20 +52,33 @@ export function Dashboard() {
   const [status, setStatus] = useState<"connecting" | "live" | "down">("connecting");
 
   useEffect(() => {
-    const es = new EventSource(`${API_URL}/metrics/stream`);
-    es.onopen = () => setStatus("live");
-    es.onerror = () => setStatus("down");
-    es.onmessage = (e) => {
-      let m: Metrics;
-      try {
-        m = JSON.parse(e.data) as Metrics;
-      } catch {
-        return; // one bad tick must not take the whole page down; the next one replaces it
-      }
-      setStatus("live");
-      setHistory((h) => [...h.slice(-(HISTORY - 1)), m]);
+    let es: EventSource;
+    let reopen: ReturnType<typeof setTimeout>;
+    const open = () => {
+      es = new EventSource(`${API_URL}/metrics/stream`);
+      es.onopen = () => setStatus("live");
+      es.onerror = () => {
+        setStatus("down");
+        // The browser reconnects a lost stream itself, but gives up on an HTTP error, which is
+        // what Cloud Run answers while the API boots.
+        if (es.readyState === EventSource.CLOSED) reopen = setTimeout(open, WAKE_RETRY_MS);
+      };
+      es.onmessage = (e) => {
+        let m: Metrics;
+        try {
+          m = JSON.parse(e.data) as Metrics;
+        } catch {
+          return; // one bad tick must not take the whole page down; the next one replaces it
+        }
+        setStatus("live");
+        setHistory((h) => [...h.slice(-(HISTORY - 1)), m]);
+      };
     };
-    return () => es.close();
+    open();
+    return () => {
+      clearTimeout(reopen);
+      es.close();
+    };
   }, []);
 
   const m = history.at(-1);

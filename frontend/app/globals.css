@@ -113,6 +113,18 @@ body::after {
   animation: drift 14s ease-in-out infinite;
 }
 
+@keyframes shimmer {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(-100%);
+  }
+}
+.shimmer {
+  animation: shimmer 1.8s ease-in-out infinite;
+}
+
 @keyframes pulse-dot {
   0%,
   100% {
@@ -128,6 +140,7 @@ body::after {
 
 @media (prefers-reduced-motion: reduce) {
   .drift,
+  .shimmer,
   .live-dot {
     animation: none;
   }

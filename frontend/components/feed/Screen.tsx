@@ -5,6 +5,7 @@ import { useEffect, useRef } from "react";
 import { nameTags, tagName } from "@/lib/api";
 import { ChevronDown, Heart, Spark } from "./icons";
 import { Poster } from "./Poster";
+import { Skeleton } from "./Skeleton";
 import type { FeedState } from "./useFeed";
 
 const SWIPE_PX = 70;
@@ -158,11 +159,19 @@ export function Screen({ feed }: { feed: FeedState }) {
             key="empty"
             className="absolute inset-0 grid place-items-center bg-[#111] p-10 text-center text-sm text-white/70"
           >
-            {throttled
-              ? "Too many requests from your network. Try again in a minute."
-              : error
-                ? `Can't reach the API (${error}). Is the backend running?`
-                : "Tuning your feed…"}
+            {throttled ? (
+              "Too many requests from your network. Try again in a minute."
+            ) : error ? (
+              `Can't reach the API (${error}). Is the backend running?`
+            ) : (
+              <Skeleton
+                message={
+                  feed.waking
+                    ? "Waking up the model… The demo server sleeps when idle; this takes about 30 seconds."
+                    : "Tuning your feed…"
+                }
+              />
+            )}
           </motion.div>
         )}
       </AnimatePresence>

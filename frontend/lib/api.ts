@@ -80,6 +80,26 @@ async function call<T>(path: string, init?: RequestInit, timeoutMs?: number): Pr
   return res.json() as Promise<T>;
 }
 
+// A sleeping hosted API takes 25-42 s to boot (Cloud Run logs), and Cloud Run drops some of the
+// requests that wait for it after ~10 s, with a 500 that has no CORS headers: a network error here.
+const WAKE_BUDGET_MS = 60_000;
+export const WAKE_RETRY_MS = 3000;
+
+/** Repeats a page-load request while the API is unreachable; an actual answer is final. */
+export async function untilAwake<T>(request: () => Promise<T>, cancelled: () => boolean) {
+  const giveUpAt = performance.now() + WAKE_BUDGET_MS;
+  for (;;) {
+    try {
+      return await request();
+    } catch (e) {
+      const unreachable = e instanceof ApiError && e.status === null;
+      if (!unreachable || cancelled() || performance.now() >= giveUpAt) throw e;
+      await new Promise((done) => setTimeout(done, WAKE_RETRY_MS));
+      if (cancelled()) throw e;
+    }
+  }
+}
+
 export const api = {
   personas: () => call<Persona[]>("/personas"),
   session: (persona_user_id: number | null) =>

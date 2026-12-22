@@ -104,9 +104,12 @@ test("QUE-14: slow /events with fast swipes: one event per card, no repeats", as
   let id = feed.first;
   const seen = [id];
   for (let i = 0; i < 5; i++) {
+    const ranked = feed.rankings.length;
     await page.keyboard.press("j");
     id = await nextCard(page, id);
     seen.push(id);
+    // A swipe is ignored until the last one's event and re-rank are done.
+    await expect.poll(() => feed.rankings.length).toBeGreaterThan(ranked);
   }
   await expect.poll(() => feed.events.length).toBe(5);
   expect(new Set(seen).size).toBe(6);

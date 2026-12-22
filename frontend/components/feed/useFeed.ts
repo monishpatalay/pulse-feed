@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, ApiError, type Card, type FeedEvent, type Persona } from "@/lib/api";
+import { api, ApiError, untilAwake, type Card, type FeedEvent, type Persona } from "@/lib/api";
 import { longViewAt, signalFor, type Signal } from "./signals";
 
 const REFILL_BELOW = 4;
@@ -10,6 +10,7 @@ const METRICS_POLL_MS = 5000;
 const WHY_REOPEN_GUARD_MS = 400;
 const BACK_LEN = 50; // cards you can swipe back through
 const EMPTY_RETRY_MS = 2000; // nothing to show yet: ask again this often
+const WAKING_AFTER_MS = 4000; // no session by then: the hosted API is booting, so say so
 
 /** The server forgot the session (idle past its TTL, or restarted). */
 const isGone = (e: unknown) => e instanceof ApiError && e.status === 404;
@@ -33,6 +34,7 @@ export function useFeed() {
   const [rankError, setRankError] = useState<string | null>(null);
   const error = eventError ?? rankError;
   const [retry, setRetry] = useState(0);
+  const [slowStart, setSlowStart] = useState(false);
   const [pressed, setPressed] = useState<{ control: Control; at: number } | null>(null);
   const [likeBurst, setLikeBurst] = useState(0);
   const [direction, setDirection] = useState<1 | -1>(1); // 1 = moved to the next card
@@ -60,7 +62,16 @@ export function useFeed() {
     setLog((l) => [{ ...e, id: performance.now() }, ...l].slice(0, LOG_LEN));
 
   useEffect(() => {
-    api.personas().then(setPersonas, (e: Error) => setRankError(e.message));
+    let cancelled = false;
+    untilAwake(api.personas, () => cancelled).then(
+      (list) => !cancelled && setPersonas(list),
+      (e: Error) => !cancelled && setRankError(e.message),
+    );
+    const id = setTimeout(() => setSlowStart(true), WAKING_AFTER_MS);
+    return () => {
+      cancelled = true;
+      clearTimeout(id);
+    };
   }, []);
 
   // A new session per persona: the server seeds its history from that real KuaiRand user.
@@ -68,7 +79,10 @@ export function useFeed() {
     let cancelled = false;
     (async () => {
       try {
-        const { session_id } = await api.session(persona);
+        const { session_id } = await untilAwake(
+          () => api.session(persona),
+          () => cancelled,
+        );
         const recs = await api.recommend(session_id, 10);
         if (cancelled) return;
         sidRef.current = session_id;
@@ -347,6 +361,7 @@ export function useFeed() {
     log,
     modelVersion,
     error,
+    waking: slowStart && !sid,
     pressed,
     likeBurst,
     direction,
