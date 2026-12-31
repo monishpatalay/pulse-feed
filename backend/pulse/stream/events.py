@@ -21,6 +21,8 @@ class Event(BaseModel):
     type: EventType
     watch_ms: int = Field(default=0, ge=0, le=3_600_000)
     ts: int = Field(ge=0, description="client or replay timestamp, epoch ms")
+    # Client-chosen, one per interaction: a resent event is recognised and counted once.
+    id: str | None = Field(default=None, min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
     user_id: int | None = None
     source: Literal["ui", "replay"] = "ui"
 

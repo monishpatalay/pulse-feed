@@ -599,3 +599,25 @@ pushes because I didn't check CI after each one.
 The first CI re-run of that fix failed QUE-06 on a different cause: `a` was null. `cardId` waited
 for a settled card, then read it a second time to return it; a one-pixel change between the two
 reads made the second one null. It now returns the value the successful look saw.
+
+## Fix: "Offline" banner on a working connection
+
+Reported on the live site. Cloud Run's front end was rejecting some calls (429, "no available
+instance"; 5 of 23 `/events` calls in one 35 s spell). Those 429s appear to carry no CORS headers,
+so the browser sees a network error. Three causes, three fixes:
+
+- **Memory:** the service hit its 2 GiB limit every 5-6 h. fakeredis drops an expired key only when
+  it is read again, and replayed users never come back; the trainer also kept every session's
+  history. Now `StateStore.sweep()` runs every minute (`PULSE_SWEEP_INTERVAL_S`), and the trainer
+  keeps 5,000 sessions and at most 10,000 waiting examples. Simulated 6 h of replay (520k events):
+  keys level off at ~214k, RSS at about +200 MB. Not yet confirmed on the live service.
+- **Catch-up bursts:** Cloud Run stops the CPU between requests, but the replay's clock ran on, so
+  the next request paid for everything missed (10 min frozen: 3.8 s of blocked event loop on a
+  Mac). The replay clock now pauses (`MAX_LAG_S`); no row is skipped.
+- **Lost swipes:** a failed event was never resent. `components/feed/outbox.ts` keeps events until
+  accepted and retries with backoff, oldest first; the banner appears only after 2.5 s of failures.
+  Each event has an `id`, and `/events` counts a repeated id once (for 15 min). Unsent events are
+  still lost if the tab is closed. Tests: ERR-19, 20, 21.
+
+One instance is still the ceiling, so Cloud Run can still reject a call; a restart still clears
+sessions.

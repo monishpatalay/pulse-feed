@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, untilAwake, type Card, type FeedEvent, type Persona } from "@/lib/api";
+import { NOTICE_AFTER_MS, Outbox } from "./outbox";
 import { longViewAt, signalFor, type Signal } from "./signals";
 
 const REFILL_BELOW = 4;
@@ -50,6 +51,9 @@ export function useFeed() {
   const sidRef = useRef<string | null>(null);
   const personaRef = useRef<number | null>(null);
   const renewing = useRef<Promise<string> | null>(null);
+  // Sessions of the viewer on screen (more than one after a renewal).
+  const ownSessions = useRef<Set<string>>(new Set());
+  const rankFailingSince = useRef<number | null>(null);
   // Swipe back: cards behind you, and how many cards at the head of the queue a re-rank must keep
   // (the one on screen plus any you went back past).
   const behind = useRef<Card[]>([]);
@@ -83,9 +87,14 @@ export function useFeed() {
           () => api.session(persona),
           () => cancelled,
         );
-        const recs = await api.recommend(session_id, 10);
+        const recs = await untilAwake(
+          () => api.recommend(session_id, 10),
+          () => cancelled,
+        );
         if (cancelled) return;
         sidRef.current = session_id;
+        ownSessions.current = new Set([session_id]);
+        rankFailingSince.current = null;
         personaRef.current = persona;
         setSid(session_id);
         setQueue(recs);
@@ -122,12 +131,14 @@ export function useFeed() {
 
   // An expired session is replaced by a new one for the same viewer, once, however many
   // requests notice at the same time. The new session starts without the old one's history.
-  const renew = useCallback((expired: string) => {
+  const renew = useCallback(async (expired: string) => {
+    if (sidRef.current !== expired) return sidRef.current!; // already replaced
     renewing.current ??= api
       .session(personaRef.current)
       .then(({ session_id }) => {
         if (sidRef.current === expired) {
           sidRef.current = session_id;
+          ownSessions.current.add(session_id);
           setSid(session_id);
         }
         return sidRef.current!;
@@ -138,21 +149,38 @@ export function useFeed() {
     return renewing.current;
   }, []);
 
-  const send = useCallback(
+  const post = useCallback(
     async (events: FeedEvent[]) => {
       try {
-        await api.events(events).catch(async (e) => {
-          if (!isGone(e)) throw e;
-          const s = await renew(events[0].session_id);
-          return api.events(events.map((ev) => ({ ...ev, session_id: s })));
-        });
-        setEventError(null);
+        await api.events(events);
       } catch (e) {
-        setEventError((e as Error).message);
+        if (!isGone(e)) throw e;
+        const expired = events[0].session_id;
+        // A previous viewer's session is gone for good; its swipes say nothing about this one.
+        if (!ownSessions.current.has(expired)) return;
+        const s = await renew(expired);
+        await api.events(events.map((ev) => ({ ...ev, session_id: s })));
       }
     },
     [renew],
   );
+  const outbox = useRef<Outbox | null>(null);
+  useEffect(() => () => outbox.current?.stop(), []);
+  const send = useCallback(
+    (events: FeedEvent[]) => (outbox.current ??= new Outbox(post, setEventError)).add(events),
+    [post],
+  );
+
+  /** Shows a ranking failure only once rankings have failed for a while; null = it worked. */
+  const noteRank = useCallback((startedAt: number, e: Error | null) => {
+    if (!e) {
+      rankFailingSince.current = null;
+      setRankError(null);
+      return;
+    }
+    rankFailingSince.current ??= startedAt;
+    if (performance.now() - rankFailingSince.current >= NOTICE_AFTER_MS) setRankError(e.message);
+  }, []);
 
   /** A ranking for the current session, and the session that served it. */
   const rank = useCallback(async (): Promise<[Card[], string]> => {
@@ -170,6 +198,7 @@ export function useFeed() {
   // the card you swipe to already reflects what you just did (not one card later).
   const refreshTail = useCallback(async () => {
     const req = ++latestReq.current;
+    const startedAt = performance.now();
     try {
       const [recs, from] = await rank();
       // An older ranking, or one for a previous persona's session, must not overwrite a newer one.
@@ -180,11 +209,11 @@ export function useFeed() {
         return [...keep, ...recs.filter((c) => !skip.has(c.video_id))];
       });
       setFreshIds(new Set(recs.map((c) => c.video_id)));
-      setRankError(null);
+      noteRank(startedAt, null);
     } catch (e) {
-      setRankError((e as Error).message);
+      noteRank(startedAt, e as Error);
     }
-  }, [rank]);
+  }, [rank, noteRank]);
 
   // Watching past the long-view mark is a positive: report it then, not at the swipe.
   useEffect(() => {
@@ -328,9 +357,11 @@ export function useFeed() {
     if (!sid || queue.length >= REFILL_BELOW || busy.current) return;
     const empty = queue.length === 0;
     const id = setTimeout(
-      () =>
+      () => {
+        const startedAt = performance.now();
         rank().then(
           ([recs, from]) => {
+            noteRank(startedAt, null);
             if (from !== sidRef.current) return;
             const fresh = recs.filter((c) => !shown.current.has(c.video_id));
             setQueue((q) => [
@@ -340,14 +371,15 @@ export function useFeed() {
             if (empty && fresh.length === 0) setRetry((n) => n + 1);
           },
           (e: Error) => {
-            setRankError(e.message);
+            noteRank(startedAt, e);
             if (empty) setRetry((n) => n + 1);
           },
-        ),
+        );
+      },
       empty && retry > 0 ? EMPTY_RETRY_MS : 0,
     );
     return () => clearTimeout(id);
-  }, [sid, queue.length, retry, rank]);
+  }, [sid, queue.length, retry, rank, noteRank]);
 
   return {
     personas,

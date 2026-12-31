@@ -206,7 +206,7 @@ export function Screen({ feed }: { feed: FeedState }) {
         >
           {throttled
             ? "Slow down: the demo server is rate-limiting you. Keep watching; it clears within a minute."
-            : "Offline: your swipes aren't reaching the server. Retrying on the next one."}
+            : "Your swipes aren't reaching the server yet. Still trying to send them."}
         </p>
       )}
 

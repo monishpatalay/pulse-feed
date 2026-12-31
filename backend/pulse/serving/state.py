@@ -11,6 +11,7 @@ Keys (all expire after `ttl_s` of inactivity):
   s:{sid}:posv  set   item ids already counted as positive (a like + full watch count once)
   s:{sid}:wv    set   item ids that are positive from watching (an unlike leaves them counted)
   s:{sid}:lv    set   item ids watched past the long-view mark (the "watched fully" reason)
+  ev:{sid}:{id} str   an event id already accepted (EVENT_ID_TTL_S), so a resend counts once
 
 PULSE_REDIS_URL=memory:// uses fakeredis in-process (hosted demo); redis://... uses real Redis.
 """
@@ -25,6 +26,7 @@ from pulse.serving.tables import Persona, ServingTables
 from pulse.stream.events import Event, derive_signals
 
 SEEN_LEN = 200
+EVENT_ID_TTL_S = 900  # a resent event is recognised for this long
 RT_LEN = 50  # recent tag signals kept; 0.8**50 ~ 1e-5, so older ones would not count anyway
 # ponytail: per-signal decay, not per-second. Each newer like or skip makes older ones count 0.8x,
 # so a new interest surfaces within a few cards (REC-08, reports/personalization.json).
@@ -134,6 +136,32 @@ class StateStore:
 
     async def exists(self, sid: str) -> bool:
         return bool(await self.r.exists(self._k(sid, "meta")))
+
+    async def sweep(self) -> None:
+        """Free expired keys. Real Redis does this by itself; fakeredis only drops an expired key
+        when it is read again, or all of them when the keys are counted (DBSIZE)."""
+        await self.r.dbsize()
+
+    @staticmethod
+    def _id_key(e: Event) -> str:
+        return f"ev:{e.session_id}:{e.id}"
+
+    async def claim(self, events: list[Event]) -> list[Event]:
+        """The events not accepted before, by id. Events without an id always count as new."""
+        ids = [e for e in events if e.id is not None]
+        if not ids:
+            return events
+        p = self.r.pipeline(transaction=False)
+        for e in ids:
+            p.set(self._id_key(e), 1, nx=True, ex=EVENT_ID_TTL_S)
+        fresh = iter(await p.execute())
+        return [e for e in events if e.id is None or next(fresh)]
+
+    async def release(self, events: list[Event]) -> None:
+        """Undo a claim whose events could not be published, so a resend is accepted."""
+        keys = [self._id_key(e) for e in events if e.id is not None]
+        if keys:
+            await self.r.delete(*keys)
 
     def _touch(self, p, sid: str) -> None:
         for part in ("meta", "hist", "seen", "cnt", "v", "posv", "wv", "lv", "rt"):

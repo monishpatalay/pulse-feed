@@ -26,6 +26,7 @@ log = logging.getLogger(__name__)
 REPLAY_FILE = "replay_events.npz"
 MAX_BATCH = 500
 TICK_S = 0.1
+MAX_LAG_S = 2.0  # most wall time the replay catches up on after the process was stopped
 
 
 @dataclass(frozen=True)
@@ -71,10 +72,16 @@ def to_events(r: ReplayLog, lo: int, hi: int, now_ms: int) -> list[Event]:
 
 
 async def replay_batches(r: ReplayLog, speed: float, loop: bool = True) -> AsyncIterator[list]:
-    """Yield events on a clock running `speed` x faster than the dataset's own timestamps."""
+    """Yield events on a clock running `speed` x faster than the dataset's own timestamps.
+
+    The clock pauses while the process can't run: Cloud Run stops the CPU between requests, and
+    replaying everything that came due meanwhile would stall the request that woke it. No row is
+    skipped; the rest of the log just plays later."""
     while True:
         t0_data, t0_wall, i = int(r.time_ms[0]), time.monotonic(), 0
         while i < len(r):
+            lag_s = time.monotonic() - t0_wall - (int(r.time_ms[i]) - t0_data) / 1000 / speed
+            t0_wall += max(0.0, lag_s - MAX_LAG_S)
             due = t0_data + (time.monotonic() - t0_wall) * 1000 * speed
             j = min(int(np.searchsorted(r.time_ms, due, side="right")), i + MAX_BATCH)
             if j > i:

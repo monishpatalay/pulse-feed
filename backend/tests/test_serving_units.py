@@ -2,7 +2,7 @@ import asyncio
 import time
 
 import numpy as np
-from fakeredis import FakeAsyncRedis
+from fakeredis import FakeAsyncRedis, FakeServer
 
 from pulse.data.features import ItemFeatures, Popularity
 from pulse.serving.rerank import diversify
@@ -207,3 +207,33 @@ def test_persona_seed_keeps_its_shares_but_cannot_drown_a_live_like():
         assert share3 > 0.1  # counted as 1 of 201 positives this was 0.005
 
     asyncio.run(run())
+
+
+def test_sweep_frees_expired_sessions_nobody_reads_again():
+    """fakeredis only drops an expired key when it is touched; replayed users never come back."""
+    server = FakeServer()
+    store = StateStore(FakeAsyncRedis(server=server, decode_responses=True), 5, ttl_s=1)
+
+    async def run() -> tuple[int, int]:
+        await store.apply([_event(session_id=f"u{i}", watch_ms=9000) for i in range(20)], _tables())
+        await asyncio.sleep(1.2)  # idle past the TTL
+        held = len(server.dbs[0]._dict)
+        await store.sweep()
+        return held, len(server.dbs[0]._dict)
+
+    held, left = asyncio.run(run())
+    assert held > 0 and left == 0
+
+
+def test_claim_accepts_an_event_id_once_per_session():
+    store = StateStore(FakeAsyncRedis(decode_responses=True), 5)
+
+    async def run() -> list[list[str | None]]:
+        a, b, no_id = _event(id="a"), _event(id="b"), _event()
+        other = _event(id="a", session_id="s2")
+        first = await store.claim([a, a, no_id])
+        again = await store.claim([a, b, no_id, other])
+        await store.release([b])
+        return [[e.id for e in x] for x in (first, again, await store.claim([b]))]
+
+    assert asyncio.run(run()) == [["a", None], ["b", None, "a"], ["b"]]

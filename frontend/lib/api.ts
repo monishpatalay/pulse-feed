@@ -23,6 +23,7 @@ export type Card = {
 export type Persona = { user_id: number; label: string; top_tags: number[]; n_pos: number };
 
 export type FeedEvent = {
+  id?: string; // set by the Outbox: the server counts a resent event once
   session_id: string;
   video_id: number;
   type: "impression" | "view" | "skip" | "like" | "unlike";

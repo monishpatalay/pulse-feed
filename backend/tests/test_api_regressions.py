@@ -6,6 +6,7 @@ import time
 
 import pytest
 from conftest import wait_for
+from fakeredis import FakeAsyncRedis, FakeServer
 from fastapi.testclient import TestClient
 
 
@@ -181,3 +182,30 @@ def test_api31_32_33_health_metrics_and_stream(client):
         assert r.headers["content-type"].startswith("text/event-stream")
         line = next(x for x in r.iter_lines() if x.startswith("data: "))
     assert json.loads(line[len("data: ") :])["model_version"] == h["model_version"]
+
+
+def test_a_resent_event_is_accepted_but_counted_once(client):
+    sid = _session(client)
+    like = _ev(sid, _ids(client, sid)[0], "like", id="abc-1")
+    before = client.get("/metrics").json()["events_total"]
+    assert client.post("/events", json={"events": [like]}).json() == {"accepted": 1}
+    r = client.post("/events", json={"events": [like]})
+    assert r.status_code == 202 and r.json() == {"accepted": 0}
+    assert client.get("/metrics").json()["events_total"] == before + 1
+
+
+def test_expired_sessions_are_swept_in_the_background(artifacts, monkeypatch):
+    monkeypatch.setenv("PULSE_ARTIFACTS_DIR", str(artifacts))
+    monkeypatch.setenv("PULSE_SESSION_TTL_S", "1")
+    monkeypatch.setenv("PULSE_SWEEP_INTERVAL_S", "0.1")
+    from pulse.serving import app as app_mod
+
+    server = FakeServer()
+    monkeypatch.setattr(
+        app_mod, "connect", lambda url: FakeAsyncRedis(server=server, decode_responses=True)
+    )
+    with TestClient(app_mod.app) as c:
+        _session(c)
+        db = server.dbs[0]
+        assert db._dict
+        assert wait_for(lambda: not db._dict)

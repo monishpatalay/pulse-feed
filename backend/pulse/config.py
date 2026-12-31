@@ -50,6 +50,7 @@ class Settings(BaseSettings):
     # Caps live sessions at session_limit_global_per_min * session_ttl_s / 60 (7,200 by default).
     session_limit_global_per_min: int = 60
     session_ttl_s: int = 7_200  # idle sessions expire after this
+    sweep_interval_s: float = 60.0  # how often expired sessions are freed (in-memory store)
     # Proxies in front of the API that append to X-Forwarded-For (HF Spaces: 1). 0 = use the
     # socket peer; never trust more hops than really exist, or clients can pick their own IP.
     proxy_hops: int = 0

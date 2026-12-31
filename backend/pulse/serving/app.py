@@ -70,6 +70,15 @@ async def poll_models(ctx: Ctx) -> None:
             log.info("hot-swapped to model v%s", ctx.holder.current.version)
 
 
+async def sweep_sessions(ctx: Ctx) -> None:
+    while True:
+        await asyncio.sleep(ctx.cfg.sweep_interval_s)
+        try:
+            await ctx.store.sweep()
+        except Exception:  # e.g. Redis briefly away; the next sweep catches up
+            log.exception("failed to sweep expired sessions")
+
+
 def build_ctx(cfg: Settings) -> Ctx:
     tables = ServingTables.load(cfg.artifacts_dir)
     ranker_file = cfg.artifacts_dir / "ranker_click.txt"
@@ -94,7 +103,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     ctx = build_ctx(get_settings())
     app.state.ctx = ctx
     await ctx.bus.start()
-    tasks = [asyncio.create_task(poll_models(ctx))]
+    tasks = [asyncio.create_task(poll_models(ctx)), asyncio.create_task(sweep_sessions(ctx))]
     if ctx.cfg.run_consumer:
         tasks.append(asyncio.create_task(consume_state(ctx)))
     if ctx.cfg.replay_speed > 0:
@@ -218,8 +227,14 @@ async def post_events(batch: EventBatch, request: Request) -> dict:
     events = [
         e.model_copy(update={"source": "ui", "user_id": users[e.session_id]}) for e in batch.events
     ]
-    await ctx.bus.publish(events)
-    ctx.events_in.add(len(events))
+    events = await ctx.store.claim(events)  # drops resends of events already accepted
+    if events:
+        try:
+            await ctx.bus.publish(events)
+        except Exception:
+            await ctx.store.release(events)
+            raise
+        ctx.events_in.add(len(events))
     return {"accepted": len(events)}
 
 

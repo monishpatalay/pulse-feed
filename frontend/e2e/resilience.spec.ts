@@ -155,3 +155,61 @@ test("ERR-18: the dashboard reopens a stream dropped while the API boots", async
   await page.goto("/dashboard");
   await expect(page.getByTestId("stream-status")).toHaveText("live", { timeout: 15_000 });
 });
+
+// Cloud Run turns requests away for a moment when its one instance is busy (a 429 without CORS
+// headers, so a network error here).
+test("ERR-19: a briefly rejected swipe is resent, in order, without an error banner", async ({
+  page,
+}) => {
+  const feed = await openFeed(page);
+  const delivered: { id?: string; video_id: number }[] = [];
+  const tried: (string | undefined)[] = [];
+  let drops = 2;
+  await page.route(/\/events$/, (r) => {
+    const events = r.request().postDataJSON().events;
+    tried.push(events[0].id);
+    if (drops-- > 0) return r.abort();
+    delivered.push(...events);
+    return r.continue();
+  });
+  // Any banner, however brief, counts: watch for one from the first swipe on.
+  await page.evaluate(() => {
+    const w = window as unknown as { banners: number };
+    w.banners = 0;
+    new MutationObserver(() => {
+      if (document.querySelector('p[role="status"]')) w.banners++;
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  await page.keyboard.press("j");
+  const b = await nextCard(page, feed.first);
+  await page.keyboard.press("j");
+  await nextCard(page, b);
+  await expect.poll(() => delivered.map((e) => e.video_id)).toEqual([feed.first, b]);
+  expect(tried[0]).toBeTruthy();
+  expect(new Set(tried).size).toBe(1); // the oldest swipe goes first, under the same id
+  expect(await page.evaluate(() => (window as unknown as { banners: number }).banners)).toBe(0);
+});
+
+test("ERR-20: swipes made during an outage are delivered once it ends, without another swipe", async ({
+  page,
+}) => {
+  const feed = await openFeed(page);
+  await page.route(/\/events$/, (r) => r.abort());
+  await page.keyboard.press("j");
+  const b = await nextCard(page, feed.first);
+  await page.keyboard.press("j");
+  await nextCard(page, b);
+  await expect(page.getByRole("status")).toHaveText(offline);
+  await page.unroute(/\/events$/);
+  const ok = await page.waitForResponse((r) => r.url().endsWith("/events") && r.ok());
+  const sent = ok.request().postDataJSON().events as { video_id: number }[];
+  expect(sent.slice(0, 2).map((e) => e.video_id)).toEqual([feed.first, b]);
+  await expect(page.getByRole("status")).toHaveCount(0);
+});
+
+test("ERR-21: a first ranking dropped by a busy server is retried", async ({ page }) => {
+  let drops = 1;
+  await page.route(/\/recommend\?/, (r) => (drops-- > 0 ? r.abort() : r.continue()));
+  await page.goto("/");
+  await expect(page.getByTestId("video-card")).toBeVisible({ timeout: 15_000 });
+});

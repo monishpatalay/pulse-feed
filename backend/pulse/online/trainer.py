@@ -8,7 +8,7 @@ Standalone (Kafka mode):    PULSE_BUS_URL=kafka://localhost:19092 python -m puls
 import asyncio
 import logging
 import time
-from collections import deque
+from collections import OrderedDict, deque
 
 import numpy as np
 import torch
@@ -22,6 +22,8 @@ from pulse.stream.bus import make_bus
 from pulse.stream.events import Event, derive_signals
 
 log = logging.getLogger("pulse.trainer")
+MAX_SESSIONS = 5_000  # sessions whose history is kept; the least recently active go first
+MAX_BACKLOG = 10_000  # examples waiting for the next update (~1 KB each); the oldest go first
 
 
 class LiveTrainer:
@@ -36,9 +38,13 @@ class LiveTrainer:
             sparse_only=cfg.online_sparse_only, expiry_days=cfg.expiry_days, seed=cfg.seed,
         )  # fmt: skip
         self.anon = model.anon
-        self.hist: dict[str, deque[tuple[int, float]]] = {}
-        self.buffer: list[tuple[int, np.ndarray, np.ndarray, np.ndarray, int, int]] = []
+        self.hist: OrderedDict[str, deque[tuple[int, float]]] = OrderedDict()
+        self.buffer = self._new_buffer()
         self.n_updates = 0
+
+    @staticmethod
+    def _new_buffer() -> deque[tuple[int, np.ndarray, np.ndarray, np.ndarray, int, int]]:
+        return deque(maxlen=MAX_BACKLOG)
 
     def observe(self, events: list[Event]) -> None:
         """Turn positives into training examples, each with the session's history *before* it."""
@@ -55,6 +61,9 @@ class LiveTrainer:
                 else np.zeros_like(self.tables.user_cats[0])
             )  # fmt: skip
             h = self.hist.setdefault(e.session_id, deque(maxlen=L))
+            self.hist.move_to_end(e.session_id)
+            if len(self.hist) > MAX_SESSIONS:
+                self.hist.popitem(last=False)
             items = np.full(L, -1, np.int64)
             weights = np.zeros(L, np.float32)
             if h:
@@ -64,8 +73,8 @@ class LiveTrainer:
             h.append((e.video_id, s.weight))
 
     def drain(self) -> list:
-        out, self.buffer = self.buffer, []
-        return out
+        out, self.buffer = self.buffer, self._new_buffer()
+        return list(out)
 
     def train_and_publish(self, rows: list) -> dict:
         users = np.array([r[0] for r in rows], np.int64)
